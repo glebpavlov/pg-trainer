@@ -1,0 +1,129 @@
+export type TaskStatus = 'queued' | 'generating' | 'ready' | 'failed';
+export type StatementKind = 'select' | 'dml';
+export type ColumnType =
+  | 'integer'
+  | 'bigint'
+  | 'numeric'
+  | 'text'
+  | 'boolean'
+  | 'date'
+  | 'timestamptz';
+
+export interface LlmStatus {
+  configured: boolean;
+  keyCount: number;
+  proxyCount: number;
+  availableKeys: number;
+  availableProxies: number;
+  nextKeyAt: string | null;
+  nextProxyAt: string | null;
+  nextGlobalRequestAt: string | null;
+}
+
+export interface HealthResponse {
+  ok: boolean;
+  database: 'ok' | 'error';
+  llm: LlmStatus | null;
+  topics: { id: string; label: string; kind: StatementKind | null }[];
+  difficulties: string[];
+}
+
+export interface TaskSummary {
+  id: string;
+  status: TaskStatus;
+  topic: string;
+  difficulty: string;
+  title: string | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+  readyAt: string | null;
+}
+
+export interface ColumnReference {
+  table: string;
+  column: string;
+}
+
+export interface ColumnDef {
+  name: string;
+  type: ColumnType;
+  nullable: boolean;
+  primaryKey: boolean;
+  unique: boolean;
+  references: ColumnReference | null;
+}
+
+export interface TableDef {
+  name: string;
+  description: string;
+  columns: ColumnDef[];
+}
+
+export interface SchemaModel {
+  tables: TableDef[];
+}
+
+export interface AttemptSummary {
+  id: string;
+  passed: boolean;
+  durationMs: number;
+  createdAt: string;
+  sql: string;
+}
+
+export interface TaskDetail extends TaskSummary {
+  prompt: string;
+  statementKind: StatementKind;
+  ordered: boolean;
+  columns: string[];
+  schema: SchemaModel;
+  visibleDataset: {
+    name: string;
+    description: string;
+    rows: { table: string; values: (string | null)[] }[];
+  };
+  hiddenDatasets: { name: string; description: string }[];
+  hints: string[];
+  attempts: AttemptSummary[];
+}
+
+export type TaskResponse = TaskSummary | TaskDetail;
+
+export interface SelectDetails {
+  type: 'select';
+  expectedColumns: string[];
+  actualColumns: string[];
+  expectedRows: (string | null)[][] | null;
+  actualRows: (string | null)[][] | null;
+  ordered: boolean;
+}
+
+export interface DmlDifference {
+  table: string;
+  columns: string[];
+  expectedRows: (string | null)[][];
+  actualRows: (string | null)[][];
+}
+
+export interface DmlDetails {
+  type: 'dml';
+  differences: DmlDifference[];
+}
+
+export type AttemptDetails = SelectDetails | DmlDetails;
+
+export interface AttemptCheck {
+  name: string;
+  visibility: 'visible' | 'hidden';
+  passed: boolean;
+  message: string;
+  details?: AttemptDetails;
+}
+
+export interface AttemptResponse {
+  attemptId: string;
+  passed: boolean;
+  durationMs: number;
+  checks: AttemptCheck[];
+}

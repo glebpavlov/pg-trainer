@@ -1,0 +1,537 @@
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">&gt;_</div>
+      <div>
+        <div class="brand-name">pg_trainer</div>
+        <div class="brand-sub">SQL-тренажёр для собеседования · PostgreSQL + Gemini</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span class="status-pill" [class]="'status-pill tone-' + llmBadge().tone">
+        <span class="status-dot"></span>
+        {{ llmBadge().text }}
+      </span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <section class="card generator-card">
+        <div class="card-kicker">Новое задание</div>
+        <h2>Что тренируем?</h2>
+
+        <label class="field-label" for="topic-select">Тема</label>
+        <div class="select-wrap">
+          <select
+            id="topic-select"
+            [value]="selectedTopic()"
+            (change)="selectedTopic.set($any($event.target).value)"
+          >
+            @for (topic of topicOptions; track topic.id) {
+              <option [value]="topic.id" [selected]="selectedTopic() === topic.id">
+                {{ topic.label }}
+              </option>
+            }
+          </select>
+        </div>
+
+        <span class="field-label">Сложность</span>
+        <div class="segmented" role="group" aria-label="Сложность задания">
+          @for (difficulty of difficultyOptions; track difficulty.id) {
+            <button
+              type="button"
+              class="segment"
+              [class.active]="selectedDifficulty() === difficulty.id"
+              (click)="selectedDifficulty.set(difficulty.id)"
+            >
+              {{ difficulty.label }}
+            </button>
+          }
+        </div>
+
+        <button
+          type="button"
+          class="btn btn-primary btn-generate"
+          [disabled]="!canGenerate()"
+          (click)="generate()"
+        >
+          @if (creating()) {
+            <span class="spinner dark"></span>
+            Создаём задание…
+          } @else {
+            <span>{{ currentTask()?.status === 'failed' ? 'Сгенерировать ещё раз' : 'Сгенерировать задание' }}</span>
+            <span class="btn-arrow">→</span>
+          }
+        </button>
+
+        <p class="generator-note">
+          Gemini придумает новую схему, данные и эталон. PostgreSQL проверит задание до показа.
+          Обычно это занимает 10–30 секунд.
+        </p>
+      </section>
+
+      <section class="card history-card">
+        <div class="section-heading compact">
+          <span class="card-kicker">История заданий</span>
+          <span class="count-badge">{{ tasks().length }}</span>
+        </div>
+
+        @if (tasks().length === 0) {
+          <p class="empty-note">Здесь появятся сгенерированные задания. Список вопросов не используется — каждое задание новое.</p>
+        } @else {
+          <div class="history-list">
+            @for (item of tasks(); track item.id) {
+              <button
+                type="button"
+                class="history-item"
+                [class.active]="currentTask()?.id === item.id"
+                (click)="selectFromHistory(item)"
+              >
+                <span
+                  class="history-dot"
+                  [class.ok]="item.status === 'ready'"
+                  [class.fail]="item.status === 'failed'"
+                  [class.pending]="item.status === 'queued' || item.status === 'generating'"
+                ></span>
+                <span class="history-main">
+                  <span class="history-title">
+                    {{ item.title || (item.status === 'failed' ? 'Не удалось сгенерировать' : 'Генерация задания…') }}
+                  </span>
+                  <span class="history-meta">
+                    {{ topicLabel(item.topic) }} · {{ difficultyLabel(item.difficulty) }} ·
+                    {{ item.createdAt | date: 'dd.MM, HH:mm' }}
+                  </span>
+                </span>
+              </button>
+            }
+          </div>
+        }
+      </section>
+    </aside>
+
+    <section class="main-column">
+      @if (globalError()) {
+        <div class="alert alert-error" role="alert">
+          <span class="alert-icon">!</span>
+          <span>{{ globalError() }}</span>
+        </div>
+      }
+
+      @if (currentTask(); as current) {
+        @if (taskDetail(); as task) {
+          <article class="card task-card">
+            <div class="task-topline">
+              <div class="chip-row">
+                <span class="chip">{{ topicLabel(task.topic) }}</span>
+                <span class="chip">{{ difficultyLabel(task.difficulty) }}</span>
+                <span class="chip chip-kind">{{ task.statementKind === 'select' ? 'SELECT' : 'DML' }}</span>
+              </div>
+              <span class="task-date">{{ task.createdAt | date: 'dd.MM.yyyy, HH:mm' }}</span>
+            </div>
+
+            <h1>{{ task.title }}</h1>
+            <p class="task-prompt">{{ task.prompt }}</p>
+
+            <div class="contract-row">
+              @if (task.statementKind === 'select') {
+                <span class="contract-label">Колонки результата:</span>
+                @for (column of task.columns; track column) {
+                  <code class="col-code">{{ column }}</code>
+                }
+                <span class="fine-print">
+                  {{ task.ordered ? 'порядок строк важен' : 'порядок строк не важен' }}
+                </span>
+              } @else {
+                <span class="fine-print">
+                  Нужно изменить данные ровно одним оператором INSERT / UPDATE / DELETE. Итоговое
+                  состояние таблиц будет сравнено с эталонным.
+                </span>
+              }
+            </div>
+          </article>
+
+          <div class="workspace">
+            <div class="column-left">
+              <section class="card schema-card">
+                <div class="section-heading">
+                  <div>
+                    <div class="card-kicker">Схема и пример данных</div>
+                    <h2>Таблицы</h2>
+                  </div>
+                  <span class="count-badge">{{ task.schema.tables.length }}</span>
+                </div>
+
+                <div class="table-tabs" role="tablist" aria-label="Таблицы задания">
+                  @for (table of task.schema.tables; track table.name) {
+                    <button
+                      type="button"
+                      role="tab"
+                      class="table-tab"
+                      [class.active]="activeTableView()?.name === table.name"
+                      [attr.aria-selected]="activeTableView()?.name === table.name"
+                      (click)="activeTable.set(table.name)"
+                    >
+                      {{ table.name }}
+                    </button>
+                  }
+                </div>
+
+                @if (activeTableView(); as table) {
+                  <p class="table-description">{{ table.description }}</p>
+
+                  <div class="columns-list">
+                    @for (column of table.columns; track column.name) {
+                      <div class="column-row">
+                        <code class="column-name">{{ column.name }}</code>
+                        <span class="column-type">{{ column.type }}</span>
+                        <span class="column-flags">
+                          @if (column.primaryKey) {
+                            <span class="flag flag-pk">PK</span>
+                          }
+                          @if (column.unique && !column.primaryKey) {
+                            <span class="flag">UNIQUE</span>
+                          }
+                          @if (!column.nullable) {
+                            <span class="flag">NOT NULL</span>
+                          }
+                          @if (column.references) {
+                            <span class="flag flag-fk">
+                              → {{ column.references.table }}.{{ column.references.column }}
+                            </span>
+                          }
+                        </span>
+                      </div>
+                    }
+                  </div>
+
+                  <div class="data-subheading">
+                    <span>Пример строк</span>
+                    <span class="fine-print">
+                      {{ table.rows.length }}
+                      {{ table.rows.length === 1 ? 'строка' : 'строк' }}
+                    </span>
+                  </div>
+                  <app-data-grid [columns]="table.columnNames" [rows]="table.rows" />
+                }
+              </section>
+
+              <section class="card hints-card">
+                <div class="section-heading">
+                  <div>
+                    <div class="card-kicker">Подсказки</div>
+                    <h2>Если зашли в тупик</h2>
+                  </div>
+                  <span class="count-badge">{{ hintsShown() }} / {{ task.hints.length }}</span>
+                </div>
+
+                @if (hintsShown() === 0) {
+                  <p class="hints-intro">
+                    Подсказки раскрываются постепенно: от идеи к нужному приёму. Полный ответ среди
+                    них не показывается.
+                  </p>
+                }
+
+                <div class="hints-list">
+                  @for (hint of task.hints; track $index) {
+                    @if ($index < hintsShown()) {
+                      <div class="hint-item">
+                        <span class="hint-number">{{ $index + 1 }}</span>
+                        <p>{{ hint }}</p>
+                      </div>
+                    }
+                  }
+                </div>
+
+                @if (hintsShown() < task.hints.length) {
+                  <button type="button" class="btn btn-ghost btn-hint" (click)="showNextHint()">
+                    Показать подсказку {{ hintsShown() + 1 }}
+                  </button>
+                }
+              </section>
+            </div>
+
+            <div class="column-right">
+              <section class="card editor-card">
+                <div class="editor-head">
+                  <div>
+                    <div class="card-kicker">Ваш SQL</div>
+                    <h2>Запрос к базе</h2>
+                  </div>
+                  <span class="shortcut-hint">Ctrl/⌘ + Enter</span>
+                </div>
+
+                <div class="editor-frame">
+                  <app-sql-editor [doc]="editorDoc()" (execute)="onEditorExecute()" />
+                </div>
+
+                <div class="editor-actions">
+                  <button
+                    type="button"
+                    class="btn btn-primary"
+                    [disabled]="submitting()"
+                    (click)="submit()"
+                  >
+                    @if (submitting()) {
+                      <span class="spinner dark"></span>
+                      Выполняем…
+                    } @else {
+                      Проверить запрос
+                    }
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost"
+                    [disabled]="submitting()"
+                    (click)="clearEditor()"
+                  >
+                    Очистить
+                  </button>
+                  <span class="editor-note">Один SQL-оператор · изменения откатываются</span>
+                </div>
+              </section>
+
+              <section
+                class="card result-card"
+                [class.result-passed]="result()?.passed"
+                [class.result-failed]="result() && !result()?.passed"
+              >
+                @if (attemptError()) {
+                  <div class="alert alert-error" role="alert">
+                    <span class="alert-icon">!</span>
+                    <span>{{ attemptError() }}</span>
+                  </div>
+                }
+
+                @if (result(); as res) {
+                  <div class="result-head">
+                    <div class="result-icon" [class.ok]="res.passed">
+                      {{ res.passed ? '✓' : '✕' }}
+                    </div>
+                    <div>
+                      <div class="card-kicker">Результат проверки</div>
+                      <h2>{{ res.passed ? 'Верно!' : 'Пока есть расхождения' }}</h2>
+                      <p>
+                        @if (res.passed) {
+                          Запрос прошёл все проверки, включая скрытые наборы данных.
+                        } @else {
+                          Пройдено проверок:
+                          {{ res.checks.length === 0 ? 0 : countPassed(res.checks) }} из
+                          {{ task.hiddenDatasets.length + 1 }}. Время: {{ formatDuration(res.durationMs) }}.
+                        }
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="checks-list">
+                    @for (check of res.checks; track $index) {
+                      <div class="check-row" [class.passed]="check.passed">
+                        <span class="check-icon">{{ check.passed ? '✓' : '✕' }}</span>
+                        <div class="check-body">
+                          <div class="check-name">
+                            {{ check.name }}
+                            @if (check.visibility === 'hidden') {
+                              <span class="hidden-badge">скрытый набор</span>
+                            }
+                          </div>
+                          <div class="check-message">{{ check.message }}</div>
+                        </div>
+                      </div>
+                    }
+                  </div>
+
+                  @if (!res.passed) {
+                    @for (check of res.checks; track $index) {
+                      @if (selectDetails(check.details); as details) {
+                        <div class="diff-block">
+                          <div class="diff-title">Пример данных: ожидание и ваш результат</div>
+
+                          @if (
+                            details.expectedColumns.join(', ') !== details.actualColumns.join(', ')
+                          ) {
+                            <div class="column-compare">
+                              <div>
+                                <span class="fine-print">Ожидаемые колонки</span>
+                                <div class="code-list">
+                                  @for (column of details.expectedColumns; track $index) {
+                                    <code>{{ column }}</code>
+                                  }
+                                </div>
+                              </div>
+                              <div>
+                                <span class="fine-print">Колонки запроса</span>
+                                <div class="code-list">
+                                  @for (column of details.actualColumns; track $index) {
+                                    <code>{{ column }}</code>
+                                  }
+                                </div>
+                              </div>
+                            </div>
+                          }
+
+                          @if (details.expectedRows && details.actualRows) {
+                            <div class="grid-compare">
+                              <div>
+                                <span class="grid-label">Ожидается</span>
+                                <app-data-grid
+                                  [columns]="details.expectedColumns"
+                                  [rows]="details.expectedRows"
+                                />
+                              </div>
+                              <div>
+                                <span class="grid-label">Ваш результат</span>
+                                <app-data-grid
+                                  [columns]="details.actualColumns"
+                                  [rows]="details.actualRows"
+                                />
+                              </div>
+                            </div>
+                          }
+                        </div>
+                      }
+
+                      @if (dmlDetails(check.details); as details) {
+                        <div class="diff-block">
+                          <div class="diff-title">Пример данных: ожидаемое и фактическое состояние</div>
+                          @for (difference of details.differences; track difference.table) {
+                            <div class="table-diff">
+                              <div class="table-diff-name">таблица {{ difference.table }}</div>
+                              <div class="grid-compare">
+                                <div>
+                                  <span class="grid-label">Ожидается</span>
+                                  <app-data-grid
+                                    [columns]="difference.columns"
+                                    [rows]="difference.expectedRows"
+                                  />
+                                </div>
+                                <div>
+                                  <span class="grid-label">После вашего запроса</span>
+                                  <app-data-grid
+                                    [columns]="difference.columns"
+                                    [rows]="difference.actualRows"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          }
+                        </div>
+                      }
+                    }
+
+                    <p class="result-footnote">
+                      Скрытые наборы данных не раскрываются: так решение нельзя подогнать под
+                      видимый пример. Проверка идёт по результату запроса, поэтому подойдёт любой
+                      корректный SQL.
+                    </p>
+                  }
+                } @else if (!submitting() && !attemptError()) {
+                  <div class="result-placeholder">
+                    <div class="placeholder-icon">▶</div>
+                    <h2>Здесь появится результат</h2>
+                    <p>
+                      Запрос выполнится в изолированной временной схеме и сравнится с эталоном на
+                      видимом и скрытых наборах данных.
+                    </p>
+                  </div>
+                }
+
+                @if (visibleAttempts().length > 0) {
+                  <div class="attempt-history">
+                    <span class="fine-print">Последние попытки:</span>
+                    <div class="attempt-dots">
+                      @for (attempt of visibleAttempts(); track attempt.id) {
+                        <span
+                          class="attempt-dot"
+                          [class.ok]="attempt.passed"
+                          [class.fail]="!attempt.passed"
+                          [title]="
+                            (attempt.passed ? 'Верно' : 'Ошибка') +
+                            ' · ' +
+                            (attempt.createdAt | date: 'dd.MM, HH:mm')
+                          "
+                        >
+                          {{ attempt.passed ? '✓' : '✕' }}
+                        </span>
+                      }
+                    </div>
+                    <span class="fine-print">всего: {{ task.attempts.length }}</span>
+                  </div>
+                }
+              </section>
+            </div>
+          </div>
+        } @else if (current.status === 'failed') {
+          <section class="card state-card state-failed">
+            <div class="state-icon">!</div>
+            <div class="card-kicker">Генерация не удалась</div>
+            <h1>Не получилось собрать задание</h1>
+            <p class="state-text">{{ current.error || 'Неизвестная ошибка генерации.' }}</p>
+            <div class="state-actions">
+              <button
+                type="button"
+                class="btn btn-primary"
+                [disabled]="!canGenerate()"
+                (click)="retryCurrent()"
+              >
+                Попробовать снова
+              </button>
+              <span class="fine-print">
+                Каждый запуск создаёт новое задание. Если причина — лимит Gemini, подождите
+                окончания паузы: статус показан в шапке.
+              </span>
+            </div>
+          </section>
+        } @else {
+          <section class="card state-card state-pending">
+            <div class="loader-ring"><span></span></div>
+            <div class="card-kicker">Генерация задания</div>
+            <h1>Придумываем задачу и проверяем её в PostgreSQL</h1>
+            <p class="state-text">
+              Gemini создаёт новую схему, наборы данных, условие и эталонный запрос. Затем backend
+              выполняет эталон на всех наборах. Если проверка не проходит, модель исправляет
+              задание. Это может занять до минуты.
+            </p>
+            <div class="pending-steps">
+              <span>Схема и данные</span>
+              <span>Условие и эталон</span>
+              <span>Проверка в PostgreSQL</span>
+            </div>
+          </section>
+        }
+      } @else {
+        <section class="card welcome-card">
+          <div class="welcome-mark">&gt;_</div>
+          <div class="card-kicker">Тренировка SQL без банка вопросов</div>
+          <h1>Новое задание каждую попытку</h1>
+          <p>
+            Выберите тему и сложность слева. Gemini сгенерирует оригинальную схему базы, данные и
+            задачу, а PostgreSQL проверит эталон и ваше решение на скрытых наборах данных.
+          </p>
+          <div class="welcome-points">
+            <div class="welcome-point">
+              <span class="point-number">01</span>
+              <div>
+                <strong>Задание генерируется с нуля</strong>
+                <p>Никакого фиксированного списка вопросов и типовых решений.</p>
+              </div>
+            </div>
+            <div class="welcome-point">
+              <span class="point-number">02</span>
+              <div>
+                <strong>Проверяет PostgreSQL, а не языковая модель</strong>
+                <p>Сравнивается результат запроса, поэтому подходит любой корректный SQL.</p>
+              </div>
+            </div>
+            <div class="welcome-point">
+              <span class="point-number">03</span>
+              <div>
+                <strong>Скрытые наборы ловят подгонку под пример</strong>
+                <p>NULL, дубликаты, пустые группы и граничные значения проверяются отдельно.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      }
+    </section>
+  </main>
+</div>

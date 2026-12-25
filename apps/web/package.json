@@ -1,0 +1,29 @@
+{
+  "name": "@pg-trainer/web",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "ng": "ng",
+    "start": "ng serve --host 127.0.0.1 --port 4200 --proxy-config proxy.conf.json",
+    "build": "ng build",
+    "test": "ng test"
+  },
+  "dependencies": {
+    "@angular/common": "^21.2.0",
+    "@angular/compiler": "^21.2.0",
+    "@angular/core": "^21.2.0",
+    "@angular/forms": "^21.2.0",
+    "@angular/platform-browser": "^21.2.0",
+    "codemirror": "^6.0.2",
+    "@codemirror/lang-sql": "^6.10.0",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0",
+    "@lezer/highlight": "^1.2.5"
+  },
+  "devDependencies": {
+    "@angular/build": "^21.2.34",
+    "@angular/cli": "^21.2.34",
+    "@angular/compiler-cli": "^21.2.0",
+    "typescript": "~5.9.2"
+  }
+}

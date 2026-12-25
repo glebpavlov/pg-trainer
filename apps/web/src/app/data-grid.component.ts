@@ -1,0 +1,44 @@
+import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
+
+@Component({
+  selector: 'app-data-grid',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="data-grid-wrap">
+      <table class="data-grid">
+        <thead>
+          <tr>
+            @for (column of columns; track $index) {
+              <th>{{ column }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows; track $index) {
+            <tr>
+              @for (cell of row; track $index) {
+                <td>
+                  @if (cell === null) {
+                    <span class="null-value">NULL</span>
+                  } @else {
+                    {{ cell }}
+                  }
+                </td>
+              }
+            </tr>
+          }
+          @if (rows.length === 0) {
+            <tr>
+              <td class="empty-grid" [attr.colspan]="columns.length || 1">Нет строк</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  `,
+})
+export class DataGridComponent {
+  @Input({ required: true }) columns!: string[];
+  @Input({ required: true }) rows!: (string | null)[][];
+}
