@@ -78,6 +78,8 @@ function draft(referenceSql: string, updateSql?: string, kind: 'select' | 'dml' 
     result: kind === 'select' ? { ordered: false, columns: ['name', 'total'] } : { ordered: false, columns: [] },
     referenceSql: updateSql ?? referenceSql,
     hints: ['Подумайте о соединении таблиц.', 'Используйте LEFT JOIN и GROUP BY.', 'Сумма считается через SUM(orders.amount).'],
+    explanation: '## Что нужно сделать\n\nВерните имя клиента и сумму его заказов.\n\n## Эталонное решение\n\n```sql\nSELECT 1\n```',
+    successFeedback: 'Да, всё верно! Это классический JOIN с агрегацией.',
   };
 }
 

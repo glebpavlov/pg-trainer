@@ -14,11 +14,13 @@
     "@angular/core": "^21.2.0",
     "@angular/forms": "^21.2.0",
     "@angular/platform-browser": "^21.2.0",
-    "codemirror": "^6.0.2",
     "@codemirror/lang-sql": "^6.10.0",
+    "@lezer/highlight": "^1.2.5",
+    "codemirror": "^6.0.2",
+    "dompurify": "^3.5.2",
+    "marked": "^18.4.4",
     "rxjs": "~7.8.0",
-    "tslib": "^2.3.0",
-    "@lezer/highlight": "^1.2.5"
+    "tslib": "^2.3.0"
   },
   "devDependencies": {
     "@angular/build": "^21.2.34",

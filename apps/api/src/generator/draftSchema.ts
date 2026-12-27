@@ -64,6 +64,8 @@ export const draftSchema = z.object({
   }),
   referenceSql: z.string().min(5),
   hints: z.array(z.string().min(5).max(500)).min(2).max(5),
+  explanation: z.string().min(20),
+  successFeedback: z.string().min(10),
 });
 
 export function parseDraft(raw: string): TaskDraft {
@@ -162,6 +164,8 @@ export const geminiResponseSchema = {
     },
     referenceSql: { type: 'STRING' },
     hints: { type: 'ARRAY', items: { type: 'STRING' } },
+    explanation: { type: 'STRING' },
+    successFeedback: { type: 'STRING' },
   },
   required: [
     'title',
@@ -172,5 +176,7 @@ export const geminiResponseSchema = {
     'result',
     'referenceSql',
     'hints',
+    'explanation',
+    'successFeedback',
   ],
 } as const;

@@ -88,6 +88,8 @@ export interface TaskDraft {
   };
   referenceSql: string;
   hints: string[];
+  explanation: string;
+  successFeedback: string;
 }
 
 export interface TopicDefinition {

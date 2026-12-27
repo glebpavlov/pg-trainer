@@ -49,6 +49,8 @@ export interface TaskDetail extends TaskSummary {
   };
   hiddenDatasets: { name: string; description: string }[];
   hints: string[];
+  explanation: string | null;
+  successFeedback: string | null;
   attempts: TaskAttemptSummary[];
 }
 
@@ -129,6 +131,8 @@ async function toDetail(row: TaskRow): Promise<TaskDetail> {
       description: dataset.description,
     })),
     hints: row.hints,
+    explanation: row.explanation,
+    successFeedback: row.success_feedback,
     attempts: attemptsResult.rows.map((attempt) => ({
       id: attempt.id,
       passed: attempt.passed,

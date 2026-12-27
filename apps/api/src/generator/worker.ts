@@ -21,6 +21,8 @@ export interface TaskRow {
   datasets: Dataset[] | null;
   reference_sql: string | null;
   hints: string[] | null;
+  explanation: string | null;
+  success_feedback: string | null;
   error: string | null;
   generation_attempts: number;
   llm_meta: unknown;
@@ -31,8 +33,8 @@ export interface TaskRow {
 
 const TASK_COLUMNS = `
   id, status, topic, difficulty, title, prompt, statement_kind, ordered, result_columns,
-  schema_model, datasets, reference_sql, hints, error, generation_attempts, llm_meta,
-  created_at, updated_at, ready_at
+  schema_model, datasets, reference_sql, hints, explanation, success_feedback, error,
+  generation_attempts, llm_meta, created_at, updated_at, ready_at
 `;
 
 function sleep(ms: number): Promise<void> {
@@ -99,7 +101,9 @@ async function processTask(task: TaskRow): Promise<void> {
          datasets = $8,
          reference_sql = $9,
          hints = $10,
-         llm_meta = $11,
+         explanation = $11,
+         success_feedback = $12,
+         llm_meta = $13,
          error = NULL,
          updated_at = now(),
          ready_at = now()
@@ -115,6 +119,8 @@ async function processTask(task: TaskRow): Promise<void> {
         JSON.stringify(outcome.datasets),
         outcome.draft.referenceSql,
         JSON.stringify(outcome.draft.hints),
+        outcome.draft.explanation,
+        outcome.draft.successFeedback,
         JSON.stringify({
           ...outcome.llmMeta,
           generationRun: task.generation_attempts,

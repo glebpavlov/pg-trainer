@@ -63,6 +63,16 @@ CREATE TABLE llm_proxies (
 );
 `;
 
+const MIGRATION_2 = `
+ALTER TABLE tasks ADD COLUMN explanation text;
+ALTER TABLE tasks ADD COLUMN success_feedback text;
+`;
+
+const MIGRATIONS: { version: number; sql: string }[] = [
+  { version: 1, sql: MIGRATION_1 },
+  { version: 2, sql: MIGRATION_2 },
+];
+
 export async function runMigrations(): Promise<void> {
   await appPool.query(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -77,9 +87,13 @@ export async function runMigrations(): Promise<void> {
   const client = await appPool.connect();
   try {
     await client.query('BEGIN');
-    if (!versions.has(1)) {
-      await client.query(MIGRATION_1);
-      await client.query('INSERT INTO schema_migrations (version) VALUES (1)');
+    for (const migration of MIGRATIONS) {
+      if (!versions.has(migration.version)) {
+        await client.query(migration.sql);
+        await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [
+          migration.version,
+        ]);
+      }
     }
     await client.query('COMMIT');
   } catch (error) {

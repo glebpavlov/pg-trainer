@@ -131,7 +131,7 @@
             </div>
 
             <h1>{{ task.title }}</h1>
-            <p class="task-prompt">{{ task.prompt }}</p>
+            <div class="markdown task-prompt" [innerHTML]="task.prompt | markdown"></div>
 
             <div class="contract-row">
               @if (task.statementKind === 'select') {
@@ -178,7 +178,7 @@
                 </div>
 
                 @if (activeTableView(); as table) {
-                  <p class="table-description">{{ table.description }}</p>
+                  <div class="markdown table-description" [innerHTML]="table.description | markdown"></div>
 
                   <div class="columns-list">
                     @for (column of table.columns; track column.name) {
@@ -237,7 +237,7 @@
                     @if ($index < hintsShown()) {
                       <div class="hint-item">
                         <span class="hint-number">{{ $index + 1 }}</span>
-                        <p>{{ hint }}</p>
+                        <div class="markdown hint-text" [innerHTML]="hint | markdown"></div>
                       </div>
                     }
                   }
@@ -248,6 +248,25 @@
                     Показать подсказку {{ hintsShown() + 1 }}
                   </button>
                 }
+
+                <div class="give-up-box">
+                  <div class="give-up-copy">
+                    <div class="give-up-title">Совсем застряли?</div>
+                    <p>
+                      Попросите подробный разбор простыми словами: что требуется в задаче, как к ней
+                      подступиться, какая теория нужна и как работает эталонный запрос.
+                    </p>
+                  </div>
+                  @if (!explanationShown()) {
+                    <button type="button" class="btn btn-give-up" (click)="giveUp()">
+                      Сдаюсь, объясни
+                    </button>
+                  } @else {
+                    <button type="button" class="btn btn-ghost" (click)="hideExplanation()">
+                      Скрыть разбор
+                    </button>
+                  }
+                </div>
               </section>
             </div>
 
@@ -322,6 +341,16 @@
                       </p>
                     </div>
                   </div>
+
+                  @if (res.passed && task.successFeedback) {
+                    <div class="ai-feedback">
+                      <div class="ai-feedback-label">
+                        <span class="ai-spark">✦</span>
+                        Короткий разбор от Gemini
+                      </div>
+                      <div class="markdown" [innerHTML]="task.successFeedback | markdown"></div>
+                    </div>
+                  }
 
                   <div class="checks-list">
                     @for (check of res.checks; track $index) {
@@ -460,6 +489,29 @@
               </section>
             </div>
           </div>
+
+          @if (explanationShown()) {
+            <section class="card explanation-card">
+              <div class="section-heading explanation-head">
+                <div>
+                  <div class="card-kicker">Разбор задачи</div>
+                  <h2>Объясняем простыми словами</h2>
+                </div>
+                <button type="button" class="btn btn-ghost btn-small" (click)="hideExplanation()">
+                  Скрыть
+                </button>
+              </div>
+
+              @if (task.explanation) {
+                <div class="markdown explanation-content" [innerHTML]="task.explanation | markdown"></div>
+              } @else {
+                <p class="empty-note">
+                  Это задание было сгенерировано до появления разборов, поэтому текста объяснения
+                  для него нет. Сгенерируйте новое задание — в нём разбор будет доступен сразу.
+                </p>
+              }
+            </section>
+          }
         } @else if (current.status === 'failed') {
           <section class="card state-card state-failed">
             <div class="state-icon">!</div>

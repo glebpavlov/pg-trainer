@@ -12,6 +12,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from './api.service';
 import { DataGridComponent } from './data-grid.component';
+import { MarkdownPipe } from './markdown.pipe';
 import { SqlEditorComponent } from './sql-editor.component';
 import type {
   AttemptCheck,
@@ -78,7 +79,7 @@ function errorMessage(error: unknown): string {
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [DatePipe, DataGridComponent, SqlEditorComponent],
+  imports: [DatePipe, DataGridComponent, MarkdownPipe, SqlEditorComponent],
   templateUrl: './app.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -106,6 +107,7 @@ export class App implements OnInit {
   readonly selectedTopic = signal<string>('joins');
   readonly selectedDifficulty = signal<string>('easy');
   readonly hintsShown = signal(0);
+  readonly explanationShown = signal(false);
   readonly activeTable = signal<string | null>(null);
 
   readonly llmBadge = computed(() => {
@@ -232,6 +234,7 @@ export class App implements OnInit {
     this.attemptError.set(null);
     this.globalError.set(null);
     this.hintsShown.set(0);
+    this.explanationShown.set(false);
     this.activeTable.set(null);
     this.loadingTask.set(true);
 
@@ -332,6 +335,14 @@ export class App implements OnInit {
     const task = this.taskDetail();
     if (!task) return;
     this.hintsShown.update((count) => Math.min(count + 1, task.hints.length));
+  }
+
+  giveUp(): void {
+    this.explanationShown.set(true);
+  }
+
+  hideExplanation(): void {
+    this.explanationShown.set(false);
   }
 
   onEditorExecute(): void {

@@ -85,6 +85,8 @@ export interface TaskDetail extends TaskSummary {
   };
   hiddenDatasets: { name: string; description: string }[];
   hints: string[];
+  explanation: string | null;
+  successFeedback: string | null;
   attempts: AttemptSummary[];
 }
 

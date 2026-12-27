@@ -35,6 +35,12 @@ export async function validateDraft(
     reject('at least two hints are required');
   }
   if (draft.hints.some((hint) => !hint.trim())) reject('a hint is empty');
+  if (!draft.explanation.trim() || draft.explanation.trim().length < 40) {
+    reject('explanation is missing or too short');
+  }
+  if (!draft.successFeedback.trim() || draft.successFeedback.trim().length < 10) {
+    reject('successFeedback is missing or too short');
+  }
 
   try {
     validateSchemaModel(draft.schema);
