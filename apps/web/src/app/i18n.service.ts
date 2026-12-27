@@ -75,7 +75,7 @@ const RU = {
 
   'editor.kicker': 'Ваш SQL',
   'editor.heading': 'Запрос к базе',
-  'editor.placeholderComment': 'Напишите SQL-запрос и нажмите Ctrl/⌘ + Enter',
+  'editor.placeholderComment': 'Напишите SQL-запрос',
   'editor.running': 'Выполняем…',
   'editor.check': 'Проверить запрос',
   'editor.debug': 'Выполнить на примере',
@@ -244,7 +244,7 @@ const EN: Record<TranslationKey, string> = {
 
   'editor.kicker': 'Your SQL',
   'editor.heading': 'Database query',
-  'editor.placeholderComment': 'Write a SQL query and press Ctrl/⌘ + Enter',
+  'editor.placeholderComment': 'Write a SQL query',
   'editor.running': 'Running…',
   'editor.check': 'Check query',
   'editor.debug': 'Run on sample',

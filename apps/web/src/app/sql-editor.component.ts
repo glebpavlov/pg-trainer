@@ -2,17 +2,14 @@ import {
   AfterViewInit,
   Component,
   ElementRef,
-  EventEmitter,
   Input,
   OnDestroy,
-  Output,
   ViewChild,
   inject,
 } from '@angular/core';
 import { basicSetup } from 'codemirror';
 import { PostgreSQL, sql } from '@codemirror/lang-sql';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { keymap } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import { EditorView } from '@codemirror/view';
 import { I18nService } from './i18n.service';
@@ -80,7 +77,6 @@ export class SqlEditorComponent implements AfterViewInit, OnDestroy {
   readonly i18n = inject(I18nService);
 
   @ViewChild('host', { static: true }) private host!: ElementRef<HTMLDivElement>;
-  @Output() readonly execute = new EventEmitter<void>();
 
   private view?: EditorView;
   private pendingDoc = '';
@@ -104,15 +100,6 @@ export class SqlEditorComponent implements AfterViewInit, OnDestroy {
         sql({ dialect: PostgreSQL }),
         syntaxHighlighting(highlightStyle),
         editorTheme,
-        keymap.of([
-          {
-            key: 'Mod-Enter',
-            run: () => {
-              this.execute.emit();
-              return true;
-            },
-          },
-        ]),
       ],
     });
   }

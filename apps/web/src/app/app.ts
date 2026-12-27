@@ -413,10 +413,6 @@ export class App implements OnInit {
     this.explanationShown.set(false);
   }
 
-  onEditorExecute(): void {
-    void this.submit();
-  }
-
   topicLabel(id: string): string {
     const key = TOPIC_LABEL_KEYS[id];
     if (key) return this.i18n.t(key);

@@ -297,11 +297,10 @@
                     <div class="card-kicker">{{ i18n.t('editor.kicker') }}</div>
                     <h2>{{ i18n.t('editor.heading') }}</h2>
                   </div>
-                  <span class="shortcut-hint">Ctrl/⌘ + Enter</span>
                 </div>
 
                 <div class="editor-frame">
-                  <app-sql-editor [doc]="editorDoc()" (execute)="onEditorExecute()" />
+                  <app-sql-editor [doc]="editorDoc()" />
                 </div>
 
                 <div class="editor-actions">
