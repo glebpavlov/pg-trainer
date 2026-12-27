@@ -16,6 +16,8 @@ import { displayRows } from '../../src/canonical.js';
 import type { Dataset, TaskDraft } from '../../src/models.js';
 import { getTopic } from '../../src/models.js';
 import { validateDraft } from '../../src/generator/validate.js';
+import { buildApp } from '../../src/app.js';
+import type { CodeSpec } from '../../src/code/types.js';
 
 const visibleRows = [
   { table: 'customers', values: ['1', 'Анна', 'RU'] },
@@ -333,6 +335,365 @@ test('tasks table stores the generation language with Russian default', async ()
      WHERE table_name = 'tasks' AND column_name = 'language'`,
   );
   assert.match(column.rows[0]?.column_default ?? '', /'ru'/);
+});
+
+const codeFixture: CodeSpec = {
+  language: 'js',
+  entry: 'sumEvenSquares',
+  starterCode:
+    'export function sumEvenSquares(values) {\n  // TODO: sum squares of even numbers\n  return 0;\n}',
+  tests: [
+    {
+      name: 'visible even values',
+      visibility: 'visible',
+      code: "console.log('VISIBLE_LOG'); assert.strictEqual(sumEvenSquares([1, 2, 3, 4]), 20);",
+    },
+    {
+      name: 'hidden empty input',
+      visibility: 'hidden',
+      code: "console.log('HIDDEN_LOG_SECRET'); assert.strictEqual(sumEvenSquares([]), 0);",
+    },
+    {
+      name: 'hidden negative even numbers',
+      visibility: 'hidden',
+      code: 'assert.strictEqual(sumEvenSquares([-2, 2, 5]), 8);',
+    },
+    {
+      name: 'hidden only odd numbers',
+      visibility: 'hidden',
+      code: 'assert.strictEqual(sumEvenSquares([1, 3, 5]), 0);',
+    },
+  ],
+};
+
+const codeReference = `export function sumEvenSquares(values) {
+  return values
+    .filter((value) => value % 2 === 0)
+    .reduce((sum, value) => sum + value * value, 0);
+}`;
+
+async function createReadyCodeTask(language: 'ru' | 'en' = 'en'): Promise<string> {
+  const id = randomUUID();
+  await appPool.query(
+    `INSERT INTO tasks (
+       id, status, track, topic, difficulty, language, title, prompt, code_spec,
+       reference_code, hints, explanation, success_feedback, ready_at
+     ) VALUES ($1, 'ready', 'js', 'js-basics', 'easy', $2, $3, $4, $5, $6, $7, $8, $9, now())`,
+    [
+      id,
+      language,
+      'Sum squares of even numbers',
+      'Implement an exported function sumEvenSquares(values) that returns the sum of squares of all even numbers in the array. Do not mutate the input.',
+      JSON.stringify(codeFixture),
+      codeReference,
+      JSON.stringify(['Filter the array.', 'Check value % 2 === 0.', 'Reduce squares.']),
+      '## What to do\n\nFilter even numbers, square them and add them up.',
+      "Yes, that's right! Filtering and reducing handles the edge cases.",
+    ],
+  );
+  return id;
+}
+
+test('JS track API exposes tracks, validates topics and preserves the SQL default', async () => {
+  await runMigrations();
+  const app = await buildApp();
+  const createdIds: string[] = [];
+  try {
+    const health = await app.inject({
+      method: 'GET',
+      url: '/api/health',
+      headers: { 'accept-language': 'en' },
+    });
+    assert.equal(health.statusCode, 200);
+    const healthBody = health.json();
+    assert.deepEqual(
+      healthBody.tracks.map((track: { id: string }) => track.id),
+      ['sql', 'js'],
+    );
+    assert.equal(
+      healthBody.topics.some(
+        (topic: { id: string; track: string; label: string }) =>
+          topic.id === 'rxjs-core' &&
+          topic.track === 'js' &&
+          topic.label === 'RxJS: operators and streams',
+      ),
+      true,
+    );
+
+    const mismatch = await app.inject({
+      method: 'POST',
+      url: '/api/tasks',
+      headers: { 'accept-language': 'en' },
+      payload: { track: 'js', topic: 'joins', difficulty: 'easy' },
+    });
+    assert.equal(mismatch.statusCode, 400);
+    assert.equal(mismatch.json().error, 'The topic does not belong to the selected track');
+
+    const badTrack = await app.inject({
+      method: 'POST',
+      url: '/api/tasks',
+      headers: { 'accept-language': 'ru' },
+      payload: { track: 'python', topic: 'js-basics', difficulty: 'easy' },
+    });
+    assert.equal(badTrack.statusCode, 400);
+    assert.equal(badTrack.json().error, 'Неизвестное направление');
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/tasks',
+      headers: { 'accept-language': 'ru' },
+      payload: { track: 'js', topic: 'js-basics', difficulty: 'easy', language: 'en' },
+    });
+    assert.equal(created.statusCode, 202);
+    const task = created.json().task;
+    createdIds.push(task.id);
+    assert.equal(task.track, 'js');
+    assert.equal(task.topic, 'js-basics');
+    assert.equal(task.language, 'en');
+    assert.equal(task.status, 'queued');
+    const row = await appPool.query<{
+      track: string;
+      code_spec: unknown;
+      reference_code: unknown;
+    }>('SELECT track, code_spec, reference_code FROM tasks WHERE id = $1', [task.id]);
+    assert.equal(row.rows[0]!.track, 'js');
+    assert.equal(row.rows[0]!.code_spec, null);
+    assert.equal(row.rows[0]!.reference_code, null);
+
+    const listJs = await app.inject({
+      method: 'GET',
+      url: '/api/tasks?track=js',
+      headers: { 'accept-language': 'en' },
+    });
+    assert.equal(listJs.statusCode, 200);
+    assert.equal(
+      listJs.json().tasks.every((item: { track: string }) => item.track === 'js'),
+      true,
+    );
+    assert.equal(
+      listJs.json().tasks.some((item: { id: string }) => item.id === task.id),
+      true,
+    );
+
+    const listSql = await app.inject({
+      method: 'GET',
+      url: '/api/tasks?track=sql',
+      headers: { 'accept-language': 'en' },
+    });
+    assert.equal(
+      listSql.json().tasks.some((item: { id: string }) => item.id === task.id),
+      false,
+    );
+
+    const badList = await app.inject({
+      method: 'GET',
+      url: '/api/tasks?track=python',
+      headers: { 'accept-language': 'en' },
+    });
+    assert.equal(badList.statusCode, 400);
+    assert.equal(badList.json().error, 'Unknown track');
+
+    const defaultTrack = await app.inject({
+      method: 'POST',
+      url: '/api/tasks',
+      headers: { 'accept-language': 'en' },
+      payload: { topic: 'any', difficulty: 'easy', language: 'ru' },
+    });
+    assert.equal(defaultTrack.statusCode, 202);
+    assert.equal(defaultTrack.json().task.track, 'sql');
+    createdIds.push(defaultTrack.json().task.id);
+  } finally {
+    if (createdIds.length > 0) {
+      await appPool.query('DELETE FROM tasks WHERE id = ANY($1::uuid[])', [createdIds]);
+    }
+    await app.close();
+  }
+});
+
+test('code task API hides hidden tests, stores code attempts and debugs only visible tests', async () => {
+  await runMigrations();
+  const id = await createReadyCodeTask();
+  const app = await buildApp();
+  try {
+    const detailRes = await app.inject({
+      method: 'GET',
+      url: `/api/tasks/${id}`,
+      headers: { 'accept-language': 'en' },
+    });
+    assert.equal(detailRes.statusCode, 200);
+    const detail = detailRes.json().task;
+    assert.equal(detail.track, 'js');
+    assert.equal(detail.code.language, 'js');
+    assert.equal(detail.code.entry, 'sumEvenSquares');
+    assert.equal(detail.code.starterCode, codeFixture.starterCode);
+    assert.deepEqual(detail.code.tests, [
+      {
+        name: 'visible even values',
+        code: "console.log('VISIBLE_LOG'); assert.strictEqual(sumEvenSquares([1, 2, 3, 4]), 20);",
+      },
+    ]);
+    assert.equal('referenceCode' in detail, false);
+    assert.equal('code_spec' in detail, false);
+    assert.doesNotMatch(detailRes.body, /hidden empty input/);
+    assert.doesNotMatch(detailRes.body, /hidden negative even numbers/);
+    assert.doesNotMatch(detailRes.body, /hidden only odd numbers/);
+    assert.doesNotMatch(detailRes.body, /values\s*\n?\s*\.filter/);
+
+    const missingCode = await app.inject({
+      method: 'POST',
+      url: `/api/tasks/${id}/attempts`,
+      headers: { 'accept-language': 'en' },
+      payload: { sql: 'SELECT 1' },
+    });
+    assert.equal(missingCode.statusCode, 400);
+    assert.equal(missingCode.json().error, 'Enter code');
+
+    const failingCode = `export function sumEvenSquares(values) {
+  console.log('attempt', values.length);
+  return values.reduce((sum, value) => sum + value, 0);
+}`;
+    const failRes = await app.inject({
+      method: 'POST',
+      url: `/api/tasks/${id}/attempts`,
+      headers: { 'accept-language': 'en' },
+      payload: { code: failingCode },
+    });
+    assert.equal(failRes.statusCode, 200);
+    const fail = failRes.json();
+    assert.equal(fail.passed, false);
+    assert.equal(fail.checks.length, 4);
+    const visibleCheck = fail.checks.find(
+      (check: { visibility: string }) => check.visibility === 'visible',
+    );
+    assert.equal(visibleCheck.name, 'visible even values');
+    assert.equal(visibleCheck.passed, false);
+    assert.match(visibleCheck.message, /Test failed: Expected 20 but got 10/);
+    assert.match(visibleCheck.logs.join('\n'), /VISIBLE_LOG/);
+    assert.match(visibleCheck.logs.join('\n'), /'attempt' 4/);
+    const hiddenChecks = fail.checks.filter(
+      (check: { visibility: string }) => check.visibility === 'hidden',
+    );
+    assert.equal(hiddenChecks.length, 3);
+    assert.deepEqual(
+      hiddenChecks.map((check: { name: string }) => check.name),
+      ['Hidden test 1', 'Hidden test 2', 'Hidden test 3'],
+    );
+    for (const check of hiddenChecks) {
+      assert.equal('logs' in check, false);
+      assert.ok(
+        check.message === 'Check passed' || check.message === 'Hidden test failed',
+        check.message,
+      );
+    }
+    assert.doesNotMatch(failRes.body, /HIDDEN_LOG_SECRET/);
+    assert.doesNotMatch(failRes.body, /hidden empty input/);
+    assert.doesNotMatch(failRes.body, /sumEvenSquares\(\[\]\)/);
+    assert.doesNotMatch(failRes.body, /sumEvenSquares\(\[-2, 2, 5\]\)/);
+
+    const storedFail = await appPool.query<{ sql: string | null; code: string | null }>(
+      'SELECT sql, code FROM attempts WHERE id = $1',
+      [fail.attemptId],
+    );
+    assert.equal(storedFail.rows[0]!.sql, null);
+    assert.equal(storedFail.rows[0]!.code, failingCode);
+
+    const debugRes = await app.inject({
+      method: 'POST',
+      url: `/api/tasks/${id}/debug`,
+      headers: { 'accept-language': 'en' },
+      payload: { code: failingCode },
+    });
+    assert.equal(debugRes.statusCode, 200);
+    const debug = debugRes.json();
+    assert.equal(debug.rows, null);
+    assert.equal(debug.tables, null);
+    assert.equal(debug.code.tests.length, 1);
+    assert.equal(debug.code.tests[0].name, 'visible even values');
+    assert.equal(debug.code.tests[0].passed, false);
+    assert.match(debug.code.tests[0].message, /Expected 20 but got 10/);
+    assert.match(debug.code.tests[0].logs.join('\n'), /VISIBLE_LOG/);
+    assert.doesNotMatch(debugRes.body, /HIDDEN_LOG_SECRET|hidden empty input/);
+
+    const debugCompileError = await app.inject({
+      method: 'POST',
+      url: `/api/tasks/${id}/debug`,
+      headers: { 'accept-language': 'ru' },
+      payload: { code: 'export function sumEvenSquares( {' },
+    });
+    assert.equal(debugCompileError.statusCode, 422);
+    assert.match(debugCompileError.json().error, /Ошибка компиляции/);
+
+    const goodCode = `export function sumEvenSquares(values) {
+  console.log('good', values.length);
+  return values
+    .filter((value) => value % 2 === 0)
+    .reduce((sum, value) => sum + value * value, 0);
+}`;
+    const goodRes = await app.inject({
+      method: 'POST',
+      url: `/api/tasks/${id}/attempts`,
+      headers: { 'accept-language': 'en' },
+      payload: { code: goodCode },
+    });
+    assert.equal(goodRes.statusCode, 200);
+    const good = goodRes.json();
+    assert.equal(good.passed, true);
+    assert.equal(good.checks.length, 4);
+    assert.equal(
+      good.checks.every((check: { passed: boolean }) => check.passed),
+      true,
+    );
+    const goodVisible = good.checks.find(
+      (check: { visibility: string }) => check.visibility === 'visible',
+    );
+    assert.match(goodVisible.logs.join('\n'), /'good' 4/);
+    assert.equal(
+      good.checks
+        .filter((check: { visibility: string }) => check.visibility === 'hidden')
+        .every((check: { name: string }) => /^Hidden test \d+$/.test(check.name)),
+      true,
+    );
+
+    const compileErrRes = await app.inject({
+      method: 'POST',
+      url: `/api/tasks/${id}/attempts`,
+      headers: { 'accept-language': 'en' },
+      payload: { code: 'export function sumEvenSquares( {' },
+    });
+    assert.equal(compileErrRes.statusCode, 200);
+    const compileErr = compileErrRes.json();
+    assert.equal(compileErr.passed, false);
+    assert.equal(compileErr.checks.length, 1);
+    assert.equal(compileErr.checks[0].name, 'Code execution');
+    assert.equal(compileErr.checks[0].visibility, 'visible');
+    assert.match(compileErr.checks[0].message, /Compilation error:/);
+
+    const after = await app.inject({
+      method: 'GET',
+      url: `/api/tasks/${id}`,
+      headers: { 'accept-language': 'en' },
+    });
+    const attempts = after.json().task.attempts;
+    assert.equal(attempts.length, 3);
+    assert.equal(attempts.every((item: { sql: string | null }) => item.sql === null), true);
+    assert.equal(
+      attempts.some((item: { code: string | null }) => item.code === failingCode),
+      true,
+    );
+    assert.equal(
+      attempts.some((item: { code: string | null }) => item.code === goodCode),
+      true,
+    );
+    assert.equal(after.json().task.code.tests.length, 1);
+    const attemptCount = await appPool.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM attempts WHERE task_id = $1',
+      [id],
+    );
+    assert.equal(attemptCount.rows[0]!.count, 3);
+  } finally {
+    await appPool.query('DELETE FROM tasks WHERE id = $1', [id]);
+    await app.close();
+  }
 });
 
 test.after(async () => {

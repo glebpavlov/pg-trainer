@@ -16,6 +16,14 @@ export interface DebugResponse {
     rows: (string | null)[][];
     changed: boolean;
   }[] | null;
+  code?: {
+    tests: {
+      name: string;
+      passed: boolean;
+      message: string;
+      logs: string[];
+    }[];
+  } | null;
 }
 
 export async function runDebug(

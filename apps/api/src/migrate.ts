@@ -74,10 +74,28 @@ ALTER TABLE tasks
   CHECK (language IN ('ru', 'en'));
 `;
 
+const MIGRATION_4 = `
+ALTER TABLE tasks
+  ADD COLUMN track text NOT NULL DEFAULT 'sql' CHECK (track IN ('sql', 'js')),
+  ADD COLUMN code_spec jsonb,
+  ADD COLUMN reference_code text;
+CREATE INDEX tasks_track_created_idx ON tasks (track, created_at DESC);
+`;
+
+const MIGRATION_5 = `
+ALTER TABLE attempts
+  ADD COLUMN code text,
+  ALTER COLUMN sql DROP NOT NULL;
+ALTER TABLE attempts
+  ADD CONSTRAINT attempts_submission_check CHECK (sql IS NOT NULL OR code IS NOT NULL);
+`;
+
 const MIGRATIONS: { version: number; sql: string }[] = [
   { version: 1, sql: MIGRATION_1 },
   { version: 2, sql: MIGRATION_2 },
   { version: 3, sql: MIGRATION_3 },
+  { version: 4, sql: MIGRATION_4 },
+  { version: 5, sql: MIGRATION_5 },
 ];
 
 export async function runMigrations(): Promise<void> {

@@ -1,6 +1,8 @@
 export type TaskStatus = 'queued' | 'generating' | 'ready' | 'failed';
+export type TrackId = 'sql' | 'js';
 export type StatementKind = 'select' | 'dml';
 export type Language = 'ru' | 'en';
+export type CodeLanguage = 'js' | 'ts';
 export type ColumnType =
   | 'integer'
   | 'bigint'
@@ -25,13 +27,15 @@ export interface HealthResponse {
   ok: boolean;
   database: 'ok' | 'error';
   llm: LlmStatus | null;
-  topics: { id: string; label: string; kind: StatementKind | null }[];
+  tracks: { id: TrackId; label: string }[];
+  topics: { id: string; label: string; track: TrackId; kind: StatementKind | null }[];
   difficulties: string[];
 }
 
 export interface TaskSummary {
   id: string;
   status: TaskStatus;
+  track: TrackId;
   topic: string;
   difficulty: string;
   language: Language;
@@ -71,11 +75,20 @@ export interface AttemptSummary {
   passed: boolean;
   durationMs: number;
   createdAt: string;
-  sql: string;
+  sql: string | null;
+  code: string | null;
 }
 
-export interface TaskDetail extends TaskSummary {
+export interface TaskDetailBase extends TaskSummary {
   prompt: string;
+  hints: string[];
+  explanation: string | null;
+  successFeedback: string | null;
+  attempts: AttemptSummary[];
+}
+
+export interface SqlTaskDetail extends TaskDetailBase {
+  track: 'sql';
   statementKind: StatementKind;
   ordered: boolean;
   columns: string[];
@@ -86,11 +99,24 @@ export interface TaskDetail extends TaskSummary {
     rows: { table: string; values: (string | null)[] }[];
   };
   hiddenDatasets: { name: string; description: string }[];
-  hints: string[];
-  explanation: string | null;
-  successFeedback: string | null;
-  attempts: AttemptSummary[];
 }
+
+export interface CodeVisibleTest {
+  name: string;
+  code: string;
+}
+
+export interface CodeTaskDetail extends TaskDetailBase {
+  track: 'js';
+  code: {
+    language: CodeLanguage;
+    entry: string;
+    starterCode: string;
+    tests: CodeVisibleTest[];
+  };
+}
+
+export type TaskDetail = SqlTaskDetail | CodeTaskDetail;
 
 export type TaskResponse = TaskSummary | TaskDetail;
 
@@ -123,6 +149,7 @@ export interface AttemptCheck {
   passed: boolean;
   message: string;
   details?: AttemptDetails;
+  logs?: string[];
 }
 
 export interface AttemptResponse {
@@ -145,8 +172,16 @@ export interface DebugTableResult {
   changed: boolean;
 }
 
+export interface CodeDebugTestResult {
+  name: string;
+  passed: boolean;
+  message: string;
+  logs: string[];
+}
+
 export interface DebugResponse {
   durationMs: number;
   rows: DebugRowsResult | null;
   tables: DebugTableResult[] | null;
+  code?: { tests: CodeDebugTestResult[] } | null;
 }

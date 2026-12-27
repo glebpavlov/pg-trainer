@@ -4,13 +4,18 @@ export const LANGUAGES: readonly Language[] = ['ru', 'en'];
 export const DEFAULT_LANGUAGE: Language = 'ru';
 
 const RU = {
+  'error.unknownTrack': 'Неизвестное направление',
   'error.unknownTopic': 'Неизвестная тема',
+  'error.topicTrackMismatch': 'Тема не относится к выбранному направлению',
   'error.unknownDifficulty': 'Неизвестная сложность',
   'error.unknownLanguage': 'Неизвестный язык',
   'error.taskNotFound': 'Задание не найдено',
   'error.enterSql': 'Введите SQL-запрос',
   'error.sqlTooLong': 'Слишком длинный запрос',
   'error.sqlNullByte': 'Запрос содержит недопустимый символ',
+  'error.enterCode': 'Введите код',
+  'error.codeTooLong': 'Слишком длинный код',
+  'error.codeNullByte': 'Код содержит недопустимый символ',
   'error.taskNotReady': 'Задание ещё не готово',
   'error.incompleteTask': 'Готовая задача содержит неполные данные',
   'error.internal': 'Внутренняя ошибка сервера',
@@ -36,6 +41,18 @@ const RU = {
   'check.hiddenDataset': 'Скрытый набор',
   'check.passed': 'Проверка пройдена',
   'check.failed': 'Результат не совпал',
+  'check.codeExecution': 'Выполнение кода',
+
+  'code.compileError': 'Ошибка компиляции: {details}',
+  'code.missingExport':
+    'Не найдена экспортируемая функция {name}. Экспортируйте её из кода через export.',
+  'code.timeout': 'Код выполнялся слишком долго (лимит {seconds} с).',
+  'code.internal': 'Ошибка запуска кода: {details}',
+  'code.testFailed': 'Тест не пройден: {details}',
+  'code.testFailedGeneric': 'Тест не пройден',
+  'code.hiddenTestFailed': 'Скрытый тест не пройден',
+  'code.hiddenTestName': 'Скрытый тест {number}',
+  'code.noTests': 'В задании нет тестов',
 
   'compare.columnCount': 'Нужно {expected} колонок, запрос вернул {actual}.',
   'compare.columnMismatch': 'Названия или порядок колонок не совпадают с условием.',
@@ -73,13 +90,18 @@ const RU = {
 export type MessageKey = keyof typeof RU;
 
 const EN: Record<MessageKey, string> = {
+  'error.unknownTrack': 'Unknown track',
   'error.unknownTopic': 'Unknown topic',
+  'error.topicTrackMismatch': 'The topic does not belong to the selected track',
   'error.unknownDifficulty': 'Unknown difficulty',
   'error.unknownLanguage': 'Unknown language',
   'error.taskNotFound': 'Task not found',
   'error.enterSql': 'Enter a SQL query',
   'error.sqlTooLong': 'The query is too long',
   'error.sqlNullByte': 'The query contains an invalid character',
+  'error.enterCode': 'Enter code',
+  'error.codeTooLong': 'The code is too long',
+  'error.codeNullByte': 'The code contains an invalid character',
   'error.taskNotReady': 'The task is not ready yet',
   'error.incompleteTask': 'The ready task contains incomplete data',
   'error.internal': 'Internal server error',
@@ -103,6 +125,18 @@ const EN: Record<MessageKey, string> = {
   'check.hiddenDataset': 'Hidden dataset',
   'check.passed': 'Check passed',
   'check.failed': 'Result mismatch',
+  'check.codeExecution': 'Code execution',
+
+  'code.compileError': 'Compilation error: {details}',
+  'code.missingExport':
+    'Exported function {name} was not found. Export it from your code with export.',
+  'code.timeout': 'Code took too long to run (limit: {seconds} s).',
+  'code.internal': 'Code execution error: {details}',
+  'code.testFailed': 'Test failed: {details}',
+  'code.testFailedGeneric': 'Test failed',
+  'code.hiddenTestFailed': 'Hidden test failed',
+  'code.hiddenTestName': 'Hidden test {number}',
+  'code.noTests': 'The task has no tests',
 
   'compare.columnCount': 'Expected {expected} columns, the query returned {actual}.',
   'compare.columnMismatch': 'Column names or their order do not match the task requirements.',

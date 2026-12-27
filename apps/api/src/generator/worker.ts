@@ -5,12 +5,22 @@ import {
   LlmUnavailableError,
 } from '../llm/geminiClient.js';
 import { geminiClient } from '../llm/client.js';
-import { getTopic, type Difficulty, type Dataset, type SchemaModel } from '../models.js';
+import {
+  getTopic,
+  isTrackId,
+  type Difficulty,
+  type Dataset,
+  type SchemaModel,
+  type TrackId,
+} from '../models.js';
 import { GenerationFailedError, generateValidatedTask } from './generate.js';
+import { generateValidatedCodeTask } from '../code/generate.js';
+import type { CodeSpec } from '../code/types.js';
 
 export interface TaskRow {
   id: string;
   status: 'queued' | 'generating' | 'ready' | 'failed';
+  track: TrackId;
   topic: string;
   difficulty: string;
   language: string;
@@ -22,6 +32,8 @@ export interface TaskRow {
   schema_model: SchemaModel | null;
   datasets: Dataset[] | null;
   reference_sql: string | null;
+  code_spec: CodeSpec | null;
+  reference_code: string | null;
   hints: string[] | null;
   explanation: string | null;
   success_feedback: string | null;
@@ -34,9 +46,10 @@ export interface TaskRow {
 }
 
 const TASK_COLUMNS = `
-  id, status, topic, difficulty, language, title, prompt, statement_kind, ordered,
-  result_columns, schema_model, datasets, reference_sql, hints, explanation,
-  success_feedback, error, generation_attempts, llm_meta, created_at, updated_at, ready_at
+  id, status, track, topic, difficulty, language, title, prompt, statement_kind, ordered,
+  result_columns, schema_model, datasets, reference_sql, code_spec, reference_code,
+  hints, explanation, success_feedback, error, generation_attempts, llm_meta,
+  created_at, updated_at, ready_at
 `;
 
 function sleep(ms: number): Promise<void> {
@@ -44,13 +57,15 @@ function sleep(ms: number): Promise<void> {
 }
 
 export async function createTask(
+  track: TrackId,
   topicId: string,
   difficulty: Difficulty,
   language: Language = DEFAULT_LANGUAGE,
 ): Promise<TaskRow> {
   const result = await appPool.query<TaskRow>(
-    `INSERT INTO tasks (topic, difficulty, language) VALUES ($1, $2, $3) RETURNING ${TASK_COLUMNS}`,
-    [topicId, difficulty, language],
+    `INSERT INTO tasks (track, topic, difficulty, language) VALUES ($1, $2, $3, $4)
+     RETURNING ${TASK_COLUMNS}`,
+    [track, topicId, difficulty, language],
   );
   return result.rows[0]!;
 }
@@ -78,19 +93,72 @@ function shortError(error: unknown): string {
 
 async function processTask(task: TaskRow): Promise<void> {
   const language = isLanguage(task.language) ? task.language : DEFAULT_LANGUAGE;
+  const topic = getTopic(task.topic);
+  const track: TrackId = isTrackId(task.track) ? task.track : topic.track;
   try {
     const recentResult = await appPool.query<{ title: string | null }>(
       `SELECT title FROM tasks
-       WHERE status = 'ready' AND id <> $1 AND title IS NOT NULL
+       WHERE status = 'ready' AND id <> $1 AND track = $2 AND title IS NOT NULL
        ORDER BY created_at DESC LIMIT 6`,
-      [task.id],
+      [task.id, track],
     );
     const recentTitles = recentResult.rows
       .map((row) => row.title)
       .filter((title): title is string => Boolean(title));
 
+    if (track === 'js') {
+      const outcome = await generateValidatedCodeTask({
+        topic,
+        difficulty: task.difficulty as Difficulty,
+        language,
+        recentTitles,
+        client: geminiClient,
+      });
+
+      await appPool.query(
+        `UPDATE tasks SET
+           status = 'ready',
+           title = $2,
+           prompt = $3,
+           statement_kind = NULL,
+           ordered = NULL,
+           result_columns = NULL,
+           schema_model = NULL,
+           datasets = NULL,
+           reference_sql = NULL,
+           code_spec = $4,
+           reference_code = $5,
+           hints = $6,
+           explanation = $7,
+           success_feedback = $8,
+           llm_meta = $9,
+           error = NULL,
+           updated_at = now(),
+           ready_at = now()
+         WHERE id = $1`,
+        [
+          task.id,
+          outcome.draft.title,
+          outcome.draft.prompt,
+          JSON.stringify(outcome.spec),
+          outcome.draft.referenceCode,
+          JSON.stringify(outcome.draft.hints),
+          outcome.draft.explanation,
+          outcome.draft.successFeedback,
+          JSON.stringify({
+            ...outcome.llmMeta,
+            generationRun: task.generation_attempts,
+          }),
+        ],
+      );
+      console.log(
+        `[worker] task ${task.id} ready: "${outcome.draft.title}" (${outcome.spec.language} code, ${outcome.llmMeta.llmCalls} LLM call(s))`,
+      );
+      return;
+    }
+
     const outcome = await generateValidatedTask({
-      topic: getTopic(task.topic),
+      topic,
       difficulty: task.difficulty as Difficulty,
       language,
       recentTitles,
@@ -108,6 +176,8 @@ async function processTask(task: TaskRow): Promise<void> {
          schema_model = $7,
          datasets = $8,
          reference_sql = $9,
+         code_spec = NULL,
+         reference_code = NULL,
          hints = $10,
          explanation = $11,
          success_feedback = $12,

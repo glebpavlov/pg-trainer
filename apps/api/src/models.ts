@@ -93,8 +93,24 @@ export interface TaskDraft {
   successFeedback: string;
 }
 
+export const TRACKS = [
+  { id: 'sql', labels: { ru: 'SQL / PostgreSQL', en: 'SQL / PostgreSQL' } },
+  { id: 'js', labels: { ru: 'JS / TS / RxJS', en: 'JS / TS / RxJS' } },
+] as const;
+
+export type TrackId = (typeof TRACKS)[number]['id'];
+
+export function isTrackId(value: unknown): value is TrackId {
+  return typeof value === 'string' && TRACKS.some((track) => track.id === value);
+}
+
+export function getTrack(id: TrackId) {
+  return TRACKS.find((track) => track.id === id) ?? TRACKS[0];
+}
+
 export interface TopicDefinition {
   id: string;
+  track: TrackId;
   labels: Record<Language, string>;
   kind: StatementKind | null;
   instruction: string;
@@ -103,6 +119,7 @@ export interface TopicDefinition {
 export const TOPICS: TopicDefinition[] = [
   {
     id: 'any',
+    track: 'sql',
     labels: { ru: 'Любая тема', en: 'Any topic' },
     kind: null,
     instruction:
@@ -110,6 +127,7 @@ export const TOPICS: TopicDefinition[] = [
   },
   {
     id: 'joins',
+    track: 'sql',
     labels: { ru: 'JOIN и связи таблиц', en: 'JOINs and table relationships' },
     kind: 'select',
     instruction:
@@ -117,6 +135,7 @@ export const TOPICS: TopicDefinition[] = [
   },
   {
     id: 'aggregates',
+    track: 'sql',
     labels: { ru: 'GROUP BY, HAVING, агрегаты', en: 'GROUP BY, HAVING, aggregates' },
     kind: 'select',
     instruction:
@@ -124,6 +143,7 @@ export const TOPICS: TopicDefinition[] = [
   },
   {
     id: 'subqueries',
+    track: 'sql',
     labels: { ru: 'Подзапросы', en: 'Subqueries' },
     kind: 'select',
     instruction:
@@ -131,6 +151,7 @@ export const TOPICS: TopicDefinition[] = [
   },
   {
     id: 'cte',
+    track: 'sql',
     labels: { ru: 'CTE (WITH)', en: 'CTE (WITH)' },
     kind: 'select',
     instruction:
@@ -138,6 +159,7 @@ export const TOPICS: TopicDefinition[] = [
   },
   {
     id: 'windows',
+    track: 'sql',
     labels: { ru: 'Оконные функции', en: 'Window functions' },
     kind: 'select',
     instruction:
@@ -145,15 +167,87 @@ export const TOPICS: TopicDefinition[] = [
   },
   {
     id: 'dml',
+    track: 'sql',
     labels: { ru: 'INSERT / UPDATE / DELETE', en: 'INSERT / UPDATE / DELETE' },
     kind: 'dml',
     instruction:
       'The task must ask for exactly one data-modifying statement: INSERT, UPDATE, or DELETE. Do not use RETURNING. Describe the required final state precisely.',
   },
+  {
+    id: 'js-any',
+    track: 'js',
+    labels: {
+      ru: 'Любая тема JS / TS / RxJS',
+      en: 'Any JS / TS / RxJS topic',
+    },
+    kind: null,
+    instruction:
+      'Choose one fresh, practical JavaScript/TypeScript/RxJS function task yourself: JS fundamentals, async/Promises, TypeScript, or RxJS streams.',
+  },
+  {
+    id: 'js-basics',
+    track: 'js',
+    labels: {
+      ru: 'Основы JS: функции, массивы, объекты',
+      en: 'JS fundamentals: functions, arrays, objects',
+    },
+    kind: null,
+    instruction:
+      'The task must test JavaScript fundamentals: closures, `this`, array/object methods, prototypes, equality/coercion, or small utility functions. Focus on a pure function contract with subtle edge cases.',
+  },
+  {
+    id: 'js-async',
+    track: 'js',
+    labels: {
+      ru: 'Promise, async/await, Event Loop',
+      en: 'Promises, async/await, Event Loop',
+    },
+    kind: null,
+    instruction:
+      'The task must test Promises/async-await or the event loop: sequencing, error handling, concurrency limits, retries/timeouts, or preserving result order. The exported function returns a Promise.',
+  },
+  {
+    id: 'js-ts',
+    track: 'js',
+    labels: {
+      ru: 'TypeScript: типы, дженерики',
+      en: 'TypeScript: types, generics',
+    },
+    kind: null,
+    instruction:
+      'The task must require TypeScript: typed generics, discriminated unions, type guards, utility types or typed API wrappers. Set codeLanguage to "ts"; runtime tests verify behavior, while the prompt should emphasize types. The learner must export the function.',
+  },
+  {
+    id: 'rxjs-core',
+    track: 'js',
+    labels: { ru: 'RxJS: операторы и потоки', en: 'RxJS: operators and streams' },
+    kind: null,
+    instruction:
+      'The task must require RxJS 7 operators on streams: map/filter/scan/reduce, flattening (switchMap/mergeMap/concatMap), combining streams (combineLatest/forkJoin), error handling or multicasting. The exported function takes plain JSON-serializable arguments and returns an Observable; tests use collect(). Set codeLanguage to "ts".',
+  },
+  {
+    id: 'rxjs-async',
+    track: 'js',
+    labels: {
+      ru: 'RxJS: асинхронность и отписки',
+      en: 'RxJS: async, errors and subscriptions',
+    },
+    kind: null,
+    instruction:
+      'The task must test RxJS async behavior: debounceTime/throttleTime/auditTime, delay, retry, takeUntil, switchMap cancellation or race. Keep timings small (up to ~40 ms) and deterministic; tests use collect(). Set codeLanguage to "ts".',
+  },
 ];
 
+export function findTopic(id: string): TopicDefinition | undefined {
+  return TOPICS.find((topic) => topic.id === id);
+}
+
 export function getTopic(id: string): TopicDefinition {
-  return TOPICS.find((topic) => topic.id === id) ?? TOPICS[0]!;
+  return findTopic(id) ?? TOPICS[0]!;
+}
+
+export function topicsForTrack(track: TrackId): TopicDefinition[] {
+  return TOPICS.filter((topic) => topic.track === track);
 }
 
 export const DIFFICULTIES = ['easy', 'medium', 'hard'] as const;

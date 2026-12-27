@@ -8,11 +8,15 @@ import {
   inject,
 } from '@angular/core';
 import { basicSetup } from 'codemirror';
+import { javascript } from '@codemirror/lang-javascript';
 import { PostgreSQL, sql } from '@codemirror/lang-sql';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { Compartment } from '@codemirror/state';
 import { tags as t } from '@lezer/highlight';
 import { EditorView } from '@codemirror/view';
 import { I18nService } from './i18n.service';
+
+export type EditorLanguage = 'sql' | 'js' | 'ts';
 
 const highlightStyle = HighlightStyle.define([
   { tag: t.keyword, color: '#7dd3fc', fontWeight: '600' },
@@ -71,7 +75,7 @@ const editorTheme = EditorView.theme(
 @Component({
   selector: 'app-sql-editor',
   standalone: true,
-  template: `<div #host class="editor-host" [attr.aria-label]="i18n.t('editor.ariaLabel')"></div>`,
+  template: `<div #host class="editor-host" [attr.aria-label]="ariaLabel"></div>`,
 })
 export class SqlEditorComponent implements AfterViewInit, OnDestroy {
   readonly i18n = inject(I18nService);
@@ -80,6 +84,8 @@ export class SqlEditorComponent implements AfterViewInit, OnDestroy {
 
   private view?: EditorView;
   private pendingDoc = '';
+  private editorLanguage: EditorLanguage = 'sql';
+  private readonly languageCompartment = new Compartment();
 
   @Input()
   set doc(value: string) {
@@ -91,13 +97,38 @@ export class SqlEditorComponent implements AfterViewInit, OnDestroy {
     });
   }
 
+  @Input()
+  set language(value: EditorLanguage) {
+    if (value === this.editorLanguage) return;
+    this.editorLanguage = value;
+    if (!this.view) return;
+    this.view.dispatch({
+      effects: this.languageCompartment.reconfigure(this.languageExtension()),
+    });
+  }
+
+  get languageValue(): EditorLanguage {
+    return this.editorLanguage;
+  }
+
+  get ariaLabel(): string {
+    return this.editorLanguage === 'sql'
+      ? this.i18n.t('editor.ariaLabel')
+      : this.i18n.t('editor.codeAriaLabel');
+  }
+
+  private languageExtension() {
+    if (this.editorLanguage === 'sql') return sql({ dialect: PostgreSQL });
+    return javascript({ typescript: this.editorLanguage === 'ts' });
+  }
+
   ngAfterViewInit(): void {
     this.view = new EditorView({
       parent: this.host.nativeElement,
       doc: this.pendingDoc,
       extensions: [
         basicSetup,
-        sql({ dialect: PostgreSQL }),
+        this.languageCompartment.of(this.languageExtension()),
         syntaxHighlighting(highlightStyle),
         editorTheme,
       ],

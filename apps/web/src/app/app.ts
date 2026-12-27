@@ -10,7 +10,7 @@ import {
   signal,
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { ApiService } from './api.service';
+import { ApiService, type SubmissionBody } from './api.service';
 import { DataGridComponent } from './data-grid.component';
 import { I18nService, type Language, type TranslationKey } from './i18n.service';
 import { MarkdownPipe } from './markdown.pipe';
@@ -20,15 +20,18 @@ import type {
   AttemptCheck,
   AttemptDetails,
   AttemptResponse,
+  CodeTaskDetail,
   ColumnDef,
   DebugResponse,
   DebugTableResult,
   DmlDetails,
   HealthResponse,
   SelectDetails,
+  SqlTaskDetail,
   TableDef,
   TaskDetail,
   TaskSummary,
+  TrackId,
 } from './models';
 
 interface TableView {
@@ -39,8 +42,21 @@ interface TableView {
   rows: (string | null)[][];
 }
 
-const TOPIC_IDS = ['any', 'joins', 'aggregates', 'subqueries', 'cte', 'windows', 'dml'] as const;
+const TOPIC_IDS_BY_TRACK: Record<TrackId, readonly string[]> = {
+  sql: ['any', 'joins', 'aggregates', 'subqueries', 'cte', 'windows', 'dml'],
+  js: ['js-any', 'js-basics', 'js-async', 'js-ts', 'rxjs-core', 'rxjs-async'],
+};
+const DEFAULT_TOPIC_BY_TRACK: Record<TrackId, string> = {
+  sql: 'any',
+  js: 'js-any',
+};
+const TRACK_IDS: readonly TrackId[] = ['sql', 'js'];
 const DIFFICULTY_IDS = ['easy', 'medium', 'hard'] as const;
+
+const TRACK_LABEL_KEYS: Record<TrackId, TranslationKey> = {
+  sql: 'track.sql',
+  js: 'track.js',
+};
 
 const TOPIC_LABEL_KEYS: Record<string, TranslationKey> = {
   any: 'topic.any',
@@ -50,6 +66,12 @@ const TOPIC_LABEL_KEYS: Record<string, TranslationKey> = {
   cte: 'topic.cte',
   windows: 'topic.windows',
   dml: 'topic.dml',
+  'js-any': 'topic.jsAny',
+  'js-basics': 'topic.jsBasics',
+  'js-async': 'topic.jsAsync',
+  'js-ts': 'topic.jsTs',
+  'rxjs-core': 'topic.rxjsCore',
+  'rxjs-async': 'topic.rxjsAsync',
 };
 
 const DIFFICULTY_LABEL_KEYS: Record<string, TranslationKey> = {
@@ -82,8 +104,17 @@ export class App implements OnInit {
     { id: 'en' as const, label: 'EN', title: 'English' },
   ];
 
+  readonly trackOptions = computed(() =>
+    TRACK_IDS.map((id) => ({
+      id,
+      label: this.i18n.t(TRACK_LABEL_KEYS[id]),
+    })),
+  );
   readonly topicOptions = computed(() =>
-    TOPIC_IDS.map((id) => ({ id, label: this.i18n.t(TOPIC_LABEL_KEYS[id]!) })),
+    TOPIC_IDS_BY_TRACK[this.selectedTrack()].map((id) => ({
+      id,
+      label: this.i18n.t(TOPIC_LABEL_KEYS[id]!),
+    })),
   );
   readonly difficultyOptions = computed(() =>
     DIFFICULTY_IDS.map((id) => ({ id, label: this.i18n.t(DIFFICULTY_LABEL_KEYS[id]!) })),
@@ -104,11 +135,28 @@ export class App implements OnInit {
   readonly debugResult = signal<DebugResponse | null>(null);
   readonly debugError = signal<string | null>(null);
   readonly editorDoc = signal('');
-  readonly selectedTopic = signal<string>('any');
+  readonly selectedTrack = signal<TrackId>('sql');
+  readonly selectedTopic = signal<string>(DEFAULT_TOPIC_BY_TRACK.sql);
   readonly selectedDifficulty = signal<string>('easy');
   readonly hintsShown = signal(0);
   readonly explanationShown = signal(false);
   readonly activeTable = signal<string | null>(null);
+
+  readonly sqlTask = computed<SqlTaskDetail | null>(() => {
+    const task = this.taskDetail();
+    return task?.track === 'sql' ? task : null;
+  });
+
+  readonly codeTask = computed<CodeTaskDetail | null>(() => {
+    const task = this.taskDetail();
+    return task?.track === 'js' ? task : null;
+  });
+
+  readonly isCodeTask = computed(() => this.codeTask() !== null);
+
+  readonly editorLanguage = computed<'sql' | 'js' | 'ts'>(
+    () => this.codeTask()?.code.language ?? 'sql',
+  );
 
   readonly llmBadge = computed(() => {
     const health = this.health();
@@ -149,7 +197,7 @@ export class App implements OnInit {
   });
 
   readonly activeTableView = computed<TableView | null>(() => {
-    const task = this.taskDetail();
+    const task = this.sqlTask();
     if (!task) return null;
     const table =
       task.schema.tables.find((item) => item.name === this.activeTable()) ?? task.schema.tables[0];
@@ -206,6 +254,30 @@ export class App implements OnInit {
     if (candidate) void this.openTask(candidate.id);
   }
 
+  private resetTaskView(): void {
+    this.loadToken += 1;
+    this.currentTask.set(null);
+    this.taskDetail.set(null);
+    this.loadingTask.set(false);
+    this.result.set(null);
+    this.attemptError.set(null);
+    this.debugResult.set(null);
+    this.debugError.set(null);
+    this.globalError.set(null);
+    this.hintsShown.set(0);
+    this.explanationShown.set(false);
+    this.activeTable.set(null);
+    this.editorDoc.set('');
+  }
+
+  selectTrack(track: TrackId): void {
+    if (this.selectedTrack() === track || this.creating()) return;
+    this.selectedTrack.set(track);
+    this.selectedTopic.set(DEFAULT_TOPIC_BY_TRACK[track]);
+    this.resetTaskView();
+    void this.refreshTasks();
+  }
+
   async refreshHealth(): Promise<void> {
     try {
       const health = await firstValueFrom(this.api.health());
@@ -217,8 +289,10 @@ export class App implements OnInit {
   }
 
   async refreshTasks(): Promise<void> {
+    const track = this.selectedTrack();
     try {
-      const response = await firstValueFrom(this.api.listTasks());
+      const response = await firstValueFrom(this.api.listTasks(track));
+      if (this.selectedTrack() !== track) return;
       this.tasks.set(response.tasks);
     } catch {
       // The current screen already shows the task; keep the history as-is.
@@ -232,6 +306,7 @@ export class App implements OnInit {
     try {
       const response = await firstValueFrom(
         this.api.createTask(
+          this.selectedTrack(),
           this.selectedTopic(),
           this.selectedDifficulty(),
           this.i18n.language(),
@@ -277,7 +352,9 @@ export class App implements OnInit {
 
         if (task.status === 'ready' && 'prompt' in task) {
           this.taskDetail.set(task);
-          this.activeTable.set(task.schema.tables[0]?.name ?? null);
+          this.activeTable.set(
+            task.track === 'sql' ? (task.schema.tables[0]?.name ?? null) : null,
+          );
           this.applyEditorDoc(task);
           this.loadingTask.set(false);
           await Promise.all([this.refreshTasks(), this.refreshHealth()]);
@@ -302,7 +379,15 @@ export class App implements OnInit {
 
   private applyEditorDoc(task: TaskDetail): void {
     const latest = task.attempts[0];
-    if (latest && !latest.passed) {
+    if (task.track === 'js') {
+      if (latest && !latest.passed && latest.code) {
+        this.editorDoc.set(latest.code);
+      } else {
+        this.editorDoc.set(task.code.starterCode);
+      }
+      return;
+    }
+    if (latest && !latest.passed && latest.sql) {
       this.editorDoc.set(latest.sql);
     } else {
       this.editorDoc.set(
@@ -315,12 +400,24 @@ export class App implements OnInit {
     this.sqlEditor?.setValue('');
   }
 
+  private currentSource(): string {
+    return this.sqlEditor?.getValue() ?? this.editorDoc();
+  }
+
+  private submissionBody(task: TaskDetail, source: string): SubmissionBody {
+    return task.track === 'js' ? { code: source } : { sql: source };
+  }
+
+  private emptySourceMessage(task: TaskDetail): string {
+    return this.i18n.t(task.track === 'js' ? 'error.enterCode' : 'error.enterSql');
+  }
+
   async submit(): Promise<void> {
     const task = this.taskDetail();
     if (!task || this.submitting() || this.debugging()) return;
-    const sql = this.sqlEditor?.getValue() ?? this.editorDoc();
-    if (!sql.trim()) {
-      this.attemptError.set(this.i18n.t('error.enterSql'));
+    const source = this.currentSource();
+    if (!source.trim()) {
+      this.attemptError.set(this.emptySourceMessage(task));
       return;
     }
 
@@ -331,7 +428,9 @@ export class App implements OnInit {
     this.debugResult.set(null);
     this.debugError.set(null);
     try {
-      const response = await firstValueFrom(this.api.submitAttempt(task.id, sql));
+      const response = await firstValueFrom(
+        this.api.submitAttempt(task.id, this.submissionBody(task, source)),
+      );
       if (this.taskDetail()?.id !== task.id) return;
       this.result.set(response);
       if (response.passed) this.sound.playSuccess();
@@ -355,10 +454,10 @@ export class App implements OnInit {
   async debug(): Promise<void> {
     const task = this.taskDetail();
     if (!task || this.debugging() || this.submitting()) return;
-    const sql = this.sqlEditor?.getValue() ?? this.editorDoc();
-    if (!sql.trim()) {
+    const source = this.currentSource();
+    if (!source.trim()) {
       this.debugResult.set(null);
-      this.debugError.set(this.i18n.t('error.enterSql'));
+      this.debugError.set(this.emptySourceMessage(task));
       return;
     }
 
@@ -368,7 +467,9 @@ export class App implements OnInit {
     this.attemptError.set(null);
     this.result.set(null);
     try {
-      const response = await firstValueFrom(this.api.debugTask(task.id, sql));
+      const response = await firstValueFrom(
+        this.api.debugTask(task.id, this.submissionBody(task, source)),
+      );
       if (this.taskDetail()?.id !== task.id) return;
       this.debugResult.set(response);
     } catch (error) {
@@ -382,6 +483,7 @@ export class App implements OnInit {
   retryCurrent(): void {
     const task = this.currentTask();
     if (!task || !this.canGenerate()) return;
+    this.selectedTrack.set(task.track);
     this.selectedTopic.set(task.topic);
     this.selectedDifficulty.set(task.difficulty);
     void this.generate();
@@ -411,6 +513,10 @@ export class App implements OnInit {
 
   hideExplanation(): void {
     this.explanationShown.set(false);
+  }
+
+  trackLabel(id: TrackId): string {
+    return this.i18n.t(TRACK_LABEL_KEYS[id] ?? 'track.sql');
   }
 
   topicLabel(id: string): string {

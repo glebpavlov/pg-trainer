@@ -35,6 +35,21 @@
         <div class="card-kicker">{{ i18n.t('generator.kicker') }}</div>
         <h2>{{ i18n.t('generator.heading') }}</h2>
 
+        <label class="field-label" for="track-select">{{ i18n.t('track.label') }}</label>
+        <div class="select-wrap">
+          <select
+            id="track-select"
+            [attr.aria-label]="i18n.t('track.aria')"
+            (change)="selectTrack($any($event.target).value)"
+          >
+            @for (track of trackOptions(); track track.id) {
+              <option [value]="track.id" [selected]="selectedTrack() === track.id">
+                {{ track.label }}
+              </option>
+            }
+          </select>
+        </div>
+
         <label class="field-label" for="topic-select">{{ i18n.t('generator.topicLabel') }}</label>
         <div class="select-wrap">
           <select
@@ -121,7 +136,8 @@
                     }}
                   </span>
                   <span class="history-meta">
-                    {{ topicLabel(item.topic) }} · {{ difficultyLabel(item.difficulty) }} ·
+                    {{ trackLabel(item.track) }} · {{ topicLabel(item.topic) }} ·
+                    {{ difficultyLabel(item.difficulty) }} ·
                     {{ item.createdAt | date: 'dd.MM, HH:mm' }}
                   </span>
                 </span>
@@ -145,9 +161,14 @@
           <article class="card task-card">
             <div class="task-topline">
               <div class="chip-row">
+                <span class="chip">{{ trackLabel(task.track) }}</span>
                 <span class="chip">{{ topicLabel(task.topic) }}</span>
                 <span class="chip">{{ difficultyLabel(task.difficulty) }}</span>
-                <span class="chip chip-kind">{{ task.statementKind === 'select' ? 'SELECT' : 'DML' }}</span>
+                @if (sqlTask(); as sql) {
+                  <span class="chip chip-kind">{{ sql.statementKind === 'select' ? 'SELECT' : 'DML' }}</span>
+                } @else if (codeTask(); as code) {
+                  <span class="chip chip-kind">{{ code.code.language === 'ts' ? 'TS' : 'JS' }}</span>
+                }
               </div>
               <span class="task-date">{{ task.createdAt | date: 'dd.MM.yyyy, HH:mm' }}</span>
             </div>
@@ -166,81 +187,119 @@
             }
 
             <div class="contract-row">
-              @if (task.statementKind === 'select') {
-                <span class="contract-label">{{ i18n.t('task.resultColumns') }}</span>
-                @for (column of task.columns; track column) {
-                  <code class="col-code">{{ column }}</code>
+              @if (sqlTask(); as sql) {
+                @if (sql.statementKind === 'select') {
+                  <span class="contract-label">{{ i18n.t('task.resultColumns') }}</span>
+                  @for (column of sql.columns; track column) {
+                    <code class="col-code">{{ column }}</code>
+                  }
+                  <span class="fine-print">
+                    {{ sql.ordered ? i18n.t('task.ordered') : i18n.t('task.unordered') }}
+                  </span>
+                } @else {
+                  <span class="fine-print">{{ i18n.t('task.dmlContract') }}</span>
                 }
-                <span class="fine-print">
-                  {{ task.ordered ? i18n.t('task.ordered') : i18n.t('task.unordered') }}
-                </span>
-              } @else {
-                <span class="fine-print">{{ i18n.t('task.dmlContract') }}</span>
+              } @else if (codeTask(); as code) {
+                <span class="contract-label">{{ i18n.t('task.entryLabel') }}</span>
+                <code class="col-code">{{ code.code.entry }}</code>
+                <span class="fine-print">{{ i18n.t('task.codeContractNote') }}</span>
               }
             </div>
           </article>
 
           <div class="workspace">
             <div class="column-left">
-              <section class="card schema-card">
-                <div class="section-heading">
-                  <div>
-                    <div class="card-kicker">{{ i18n.t('schema.kicker') }}</div>
-                    <h2>{{ i18n.t('schema.heading') }}</h2>
+              @if (sqlTask(); as sql) {
+                <section class="card schema-card">
+                  <div class="section-heading">
+                    <div>
+                      <div class="card-kicker">{{ i18n.t('schema.kicker') }}</div>
+                      <h2>{{ i18n.t('schema.heading') }}</h2>
+                    </div>
+                    <span class="count-badge">{{ sql.schema.tables.length }}</span>
                   </div>
-                  <span class="count-badge">{{ task.schema.tables.length }}</span>
-                </div>
 
-                <div class="table-tabs" role="tablist" [attr.aria-label]="i18n.t('schema.tabsAria')">
-                  @for (table of task.schema.tables; track table.name) {
-                    <button
-                      type="button"
-                      role="tab"
-                      class="table-tab"
-                      [class.active]="activeTableView()?.name === table.name"
-                      [attr.aria-selected]="activeTableView()?.name === table.name"
-                      (click)="activeTable.set(table.name)"
-                    >
-                      {{ table.name }}
-                    </button>
-                  }
-                </div>
-
-                @if (activeTableView(); as table) {
-                  <div class="markdown table-description" [innerHTML]="table.description | markdown"></div>
-
-                  <div class="columns-list">
-                    @for (column of table.columns; track column.name) {
-                      <div class="column-row">
-                        <code class="column-name">{{ column.name }}</code>
-                        <span class="column-type">{{ column.type }}</span>
-                        <span class="column-flags">
-                          @if (column.primaryKey) {
-                            <span class="flag flag-pk">PK</span>
-                          }
-                          @if (column.unique && !column.primaryKey) {
-                            <span class="flag">UNIQUE</span>
-                          }
-                          @if (!column.nullable) {
-                            <span class="flag">NOT NULL</span>
-                          }
-                          @if (column.references) {
-                            <span class="flag flag-fk">
-                              → {{ column.references.table }}.{{ column.references.column }}
-                            </span>
-                          }
-                        </span>
-                      </div>
+                  <div class="table-tabs" role="tablist" [attr.aria-label]="i18n.t('schema.tabsAria')">
+                    @for (table of sql.schema.tables; track table.name) {
+                      <button
+                        type="button"
+                        role="tab"
+                        class="table-tab"
+                        [class.active]="activeTableView()?.name === table.name"
+                        [attr.aria-selected]="activeTableView()?.name === table.name"
+                        (click)="activeTable.set(table.name)"
+                      >
+                        {{ table.name }}
+                      </button>
                     }
                   </div>
 
-                  <div class="data-subheading">
-                    <span>{{ i18n.t('schema.sampleRows') }}</span>
-                    <span class="fine-print">{{ i18n.rows(table.rows.length) }}</span>
+                  @if (activeTableView(); as table) {
+                    <div class="markdown table-description" [innerHTML]="table.description | markdown"></div>
+
+                    <div class="columns-list">
+                      @for (column of table.columns; track column.name) {
+                        <div class="column-row">
+                          <code class="column-name">{{ column.name }}</code>
+                          <span class="column-type">{{ column.type }}</span>
+                          <span class="column-flags">
+                            @if (column.primaryKey) {
+                              <span class="flag flag-pk">PK</span>
+                            }
+                            @if (column.unique && !column.primaryKey) {
+                              <span class="flag">UNIQUE</span>
+                            }
+                            @if (!column.nullable) {
+                              <span class="flag">NOT NULL</span>
+                            }
+                            @if (column.references) {
+                              <span class="flag flag-fk">
+                                → {{ column.references.table }}.{{ column.references.column }}
+                              </span>
+                            }
+                          </span>
+                        </div>
+                      }
+                    </div>
+
+                    <div class="data-subheading">
+                      <span>{{ i18n.t('schema.sampleRows') }}</span>
+                      <span class="fine-print">{{ i18n.rows(table.rows.length) }}</span>
+                    </div>
+                    <app-data-grid [columns]="table.columnNames" [rows]="table.rows" />
+                  }
+                </section>
+              } @else if (codeTask(); as code) {
+                <section class="card schema-card code-card">
+                  <div class="section-heading">
+                    <div>
+                      <div class="card-kicker">{{ i18n.t('codeTask.kicker') }}</div>
+                      <h2>{{ i18n.t('codeTask.heading') }}</h2>
+                    </div>
+                    <span class="count-badge">{{ code.code.tests.length }}</span>
                   </div>
-                  <app-data-grid [columns]="table.columnNames" [rows]="table.rows" />
-                }
-              </section>
+
+                  <div class="code-meta">
+                    <span class="fine-print">{{ i18n.t('task.entryLabel') }}</span>
+                    <code>{{ code.code.entry }}</code>
+                    <span class="flag">{{ code.code.language === 'ts' ? 'TypeScript' : 'JavaScript' }}</span>
+                  </div>
+
+                  <p class="hints-intro">{{ i18n.t('codeTask.intro') }}</p>
+
+                  @for (test of code.code.tests; track $index) {
+                    <div class="sample-test">
+                      <div class="sample-test-head">
+                        <span class="hint-number">{{ $index + 1 }}</span>
+                        <span class="sample-test-name">{{ test.name }}</span>
+                      </div>
+                      <pre class="test-code">{{ test.code }}</pre>
+                    </div>
+                  }
+
+                  <p class="fine-print code-hidden-note">{{ i18n.t('codeTask.hiddenNote') }}</p>
+                </section>
+              }
 
               <section class="card hints-card">
                 <div class="section-heading">
@@ -294,13 +353,17 @@
               <section class="card editor-card">
                 <div class="editor-head">
                   <div>
-                    <div class="card-kicker">{{ i18n.t('editor.kicker') }}</div>
-                    <h2>{{ i18n.t('editor.heading') }}</h2>
+                    <div class="card-kicker">
+                      {{ codeTask() ? i18n.t('editor.codeKicker') : i18n.t('editor.kicker') }}
+                    </div>
+                    <h2>
+                      {{ codeTask() ? i18n.t('editor.codeHeading') : i18n.t('editor.heading') }}
+                    </h2>
                   </div>
                 </div>
 
                 <div class="editor-frame">
-                  <app-sql-editor [doc]="editorDoc()" />
+                  <app-sql-editor [doc]="editorDoc()" [language]="editorLanguage()" />
                 </div>
 
                 <div class="editor-actions">
@@ -314,14 +377,18 @@
                       <span class="spinner dark"></span>
                       {{ i18n.t('editor.running') }}
                     } @else {
-                      {{ i18n.t('editor.check') }}
+                      {{ codeTask() ? i18n.t('editor.checkCode') : i18n.t('editor.check') }}
                     }
                   </button>
                   <button
                     type="button"
                     class="btn btn-debug"
                     [disabled]="submitting() || debugging()"
-                    [title]="i18n.t('editor.debugTitle')"
+                    [title]="
+                      codeTask()
+                        ? i18n.t('editor.runSampleCodeTitle')
+                        : i18n.t('editor.debugTitle')
+                    "
                     (click)="debug()"
                   >
                     @if (debugging()) {
@@ -329,7 +396,11 @@
                       {{ i18n.t('editor.running') }}
                     } @else {
                       <span class="btn-play">▶</span>
-                      {{ i18n.t('editor.debug') }}
+                      {{
+                        codeTask()
+                          ? i18n.t('editor.runSampleCode')
+                          : i18n.t('editor.debug')
+                      }}
                     }
                   </button>
                   <button
@@ -340,7 +411,9 @@
                   >
                     {{ i18n.t('editor.clear') }}
                   </button>
-                  <span class="editor-note">{{ i18n.t('editor.note') }}</span>
+                  <span class="editor-note">
+                    {{ codeTask() ? i18n.t('editor.codeNote') : i18n.t('editor.note') }}
+                  </span>
                 </div>
               </section>
 
@@ -360,16 +433,46 @@
                 @if (debugging()) {
                   <div class="result-placeholder">
                     <div class="loader-ring"><span></span></div>
-                    <h2>{{ i18n.t('debug.loadingHeading') }}</h2>
-                    <p>{{ i18n.t('debug.loadingText') }}</p>
+                    <h2>
+                      {{
+                        codeTask()
+                          ? i18n.t('debug.codeLoadingHeading')
+                          : i18n.t('debug.loadingHeading')
+                      }}
+                    </h2>
+                    <p>
+                      {{
+                        codeTask()
+                          ? i18n.t('debug.codeLoadingText')
+                          : i18n.t('debug.loadingText')
+                      }}
+                    </p>
                   </div>
                 } @else if (debugError()) {
                   <div class="result-head">
                     <div class="result-icon debug-icon">▶</div>
                     <div>
-                      <div class="card-kicker">{{ i18n.t('debug.errorKicker') }}</div>
-                      <h2>{{ i18n.t('debug.errorHeading') }}</h2>
-                      <p>{{ i18n.t('debug.errorText') }}</p>
+                      <div class="card-kicker">
+                        {{
+                          codeTask()
+                            ? i18n.t('debug.codeErrorKicker')
+                            : i18n.t('debug.errorKicker')
+                        }}
+                      </div>
+                      <h2>
+                        {{
+                          codeTask()
+                            ? i18n.t('debug.codeErrorHeading')
+                            : i18n.t('debug.errorHeading')
+                        }}
+                      </h2>
+                      <p>
+                        {{
+                          codeTask()
+                            ? i18n.t('debug.codeErrorText')
+                            : i18n.t('debug.errorText')
+                        }}
+                      </p>
                     </div>
                   </div>
                   <div class="alert alert-error" role="alert">
@@ -380,11 +483,23 @@
                   <div class="result-head">
                     <div class="result-icon debug-icon">▶</div>
                     <div>
-                      <div class="card-kicker">{{ i18n.t('debug.kicker') }}</div>
-                      <h2>{{ i18n.t('debug.heading') }}</h2>
+                      <div class="card-kicker">
+                        {{
+                          codeTask()
+                            ? i18n.t('debug.codeKicker')
+                            : i18n.t('debug.kicker')
+                        }}
+                      </div>
+                      <h2>
+                        {{
+                          codeTask()
+                            ? i18n.t('debug.codeHeading')
+                            : i18n.t('debug.heading')
+                        }}
+                      </h2>
                       <p>
                         {{
-                          i18n.t('debug.summary', {
+                          i18n.t(codeTask() ? 'debug.codeSummary' : 'debug.summary', {
                             duration: formatDuration(debug.durationMs),
                           })
                         }}
@@ -392,61 +507,91 @@
                     </div>
                   </div>
 
-                  @if (debug.rows; as rows) {
+                  @if (debug.code; as codeDebug) {
                     <div class="debug-section">
                       <div class="debug-section-head">
-                        <span class="debug-section-title">{{ i18n.t('debug.resultTitle') }}</span>
+                        <span class="debug-section-title">
+                          {{ i18n.t('debug.codeTestsTitle') }}
+                        </span>
                         <span class="fine-print">
-                          {{
-                            i18n.t('debug.stats', {
-                              columns: rows.columns.length,
-                              rows: rows.rows.length,
-                            })
-                          }}
+                          {{ i18n.t('attempts.total', { count: codeDebug.tests.length }) }}
                         </span>
                       </div>
-                      <app-data-grid [columns]="rows.columns" [rows]="rows.rows" />
-                      @if (rows.truncated) {
-                        <p class="debug-note">
-                          {{
-                            i18n.t('debug.truncated', {
-                              rows: i18n.rows(rows.rows.length),
-                            })
-                          }}
-                        </p>
-                      }
-                    </div>
-                  }
-
-                  @if (debug.tables; as tables) {
-                    @if (debug.rows === null || hasChangedTables(tables)) {
-                      <div class="debug-section">
-                        <div class="debug-section-head">
-                          <span class="debug-section-title">
-                            {{ i18n.t('debug.tablesTitle') }}
-                          </span>
-                          @if (!hasChangedTables(tables)) {
-                            <span class="fine-print">{{ i18n.t('debug.noChanges') }}</span>
-                          }
-                        </div>
-                        @for (table of tables; track table.name) {
-                          <div class="debug-table" [class.changed]="table.changed">
-                            <div class="debug-table-head">
-                              <code>{{ table.name }}</code>
-                              @if (table.changed) {
-                                <span class="changed-badge">{{ i18n.t('debug.changed') }}</span>
-                              }
-                              <span class="fine-print">{{ i18n.rows(table.rows.length) }}</span>
+                      <div class="debug-tests">
+                        @for (test of codeDebug.tests; track $index) {
+                          <div class="debug-test" [class.passed]="test.passed">
+                            <div class="debug-test-head">
+                              <span class="check-icon">{{ test.passed ? '✓' : '✕' }}</span>
+                              <span class="check-name">{{ test.name }}</span>
                             </div>
-                            <app-data-grid [columns]="table.columns" [rows]="table.rows" />
+                            <div class="check-message">{{ test.message }}</div>
+                            @if (test.logs.length > 0) {
+                              <div class="check-logs">
+                                <div class="fine-print">{{ i18n.t('debug.logsTitle') }}</div>
+                                <pre>{{ test.logs.join('\n') }}</pre>
+                              </div>
+                            }
                           </div>
                         }
                       </div>
+                    </div>
+                  } @else {
+                    @if (debug.rows; as rows) {
+                      <div class="debug-section">
+                        <div class="debug-section-head">
+                          <span class="debug-section-title">{{ i18n.t('debug.resultTitle') }}</span>
+                          <span class="fine-print">
+                            {{
+                              i18n.t('debug.stats', {
+                                columns: rows.columns.length,
+                                rows: rows.rows.length,
+                              })
+                            }}
+                          </span>
+                        </div>
+                        <app-data-grid [columns]="rows.columns" [rows]="rows.rows" />
+                        @if (rows.truncated) {
+                          <p class="debug-note">
+                            {{
+                              i18n.t('debug.truncated', {
+                                rows: i18n.rows(rows.rows.length),
+                              })
+                            }}
+                          </p>
+                        }
+                      </div>
                     }
-                  }
 
-                  @if (!debug.rows && !debug.tables) {
-                    <p class="debug-note">{{ i18n.t('debug.empty') }}</p>
+                    @if (debug.tables; as tables) {
+                      @if (debug.rows === null || hasChangedTables(tables)) {
+                        <div class="debug-section">
+                          <div class="debug-section-head">
+                            <span class="debug-section-title">
+                              {{ i18n.t('debug.tablesTitle') }}
+                            </span>
+                            @if (!hasChangedTables(tables)) {
+                              <span class="fine-print">{{ i18n.t('debug.noChanges') }}</span>
+                            }
+                          </div>
+                          @for (table of tables; track table.name) {
+                            <div class="debug-table" [class.changed]="table.changed">
+                              <div class="debug-table-head">
+                                <code>{{ table.name }}</code>
+                                @if (table.changed) {
+                                  <span class="changed-badge">{{ i18n.t('debug.changed') }}</span>
+                                }
+                                <span class="fine-print">{{ i18n.rows(table.rows.length) }}</span>
+                              </div>
+                              <app-data-grid [columns]="table.columns" [rows]="table.rows" />
+                            </div>
+                          }
+                        </div>
+                      }
+                    }
+
+                    @if (!debug.rows && !debug.tables) {
+                      <p class="debug-note">{{ i18n.t('debug.empty') }}</p>
+                    }
                   }
                 } @else if (result(); as res) {
                   <div class="result-head">
@@ -458,12 +603,24 @@
                       <h2>{{ res.passed ? i18n.t('result.correct') : i18n.t('result.mismatch') }}</h2>
                       <p>
                         @if (res.passed) {
-                          {{ i18n.t('result.passedText') }}
+                          {{
+                            codeTask()
+                              ? i18n.t('result.codePassedText')
+                              : i18n.t('result.passedText')
+                          }}
+                        } @else if (codeTask()) {
+                          {{
+                            i18n.t('result.codeFailedSummary', {
+                              passed: countPassed(res.checks),
+                              total: res.checks.length,
+                              duration: formatDuration(res.durationMs),
+                            })
+                          }}
                         } @else {
                           {{
                             i18n.t('result.failedSummary', {
                               passed: res.checks.length === 0 ? 0 : countPassed(res.checks),
-                              total: task.hiddenDatasets.length + 1,
+                              total: (sqlTask()?.hiddenDatasets?.length ?? 0) + 1,
                               duration: formatDuration(res.durationMs),
                             })
                           }}
@@ -490,18 +647,31 @@
                           <div class="check-name">
                             {{ check.name }}
                             @if (check.visibility === 'hidden') {
-                              <span class="hidden-badge">{{ i18n.t('result.hiddenBadge') }}</span>
+                              <span class="hidden-badge">
+                                {{
+                                  codeTask()
+                                    ? i18n.t('result.codeHiddenBadge')
+                                    : i18n.t('result.hiddenBadge')
+                                }}
+                              </span>
                             }
                           </div>
                           <div class="check-message">{{ check.message }}</div>
+                          @if (check.logs && check.logs.length > 0) {
+                            <div class="check-logs">
+                              <div class="fine-print">{{ i18n.t('debug.logsTitle') }}</div>
+                              <pre>{{ check.logs.join('\n') }}</pre>
+                            </div>
+                          }
                         </div>
                       </div>
                     }
                   </div>
 
                   @if (!res.passed) {
-                    @for (check of res.checks; track $index) {
-                      @if (selectDetails(check.details); as details) {
+                    @if (!codeTask()) {
+                      @for (check of res.checks; track $index) {
+                        @if (selectDetails(check.details); as details) {
                         <div class="diff-block">
                           <div class="diff-title">{{ i18n.t('result.diffSelectTitle') }}</div>
 
@@ -549,43 +719,52 @@
                         </div>
                       }
 
-                      @if (dmlDetails(check.details); as details) {
-                        <div class="diff-block">
-                          <div class="diff-title">{{ i18n.t('result.diffDmlTitle') }}</div>
-                          @for (difference of details.differences; track difference.table) {
-                            <div class="table-diff">
-                              <div class="table-diff-name">
-                                {{ i18n.t('result.tableName', { name: difference.table }) }}
-                              </div>
-                              <div class="grid-compare">
-                                <div>
-                                  <span class="grid-label">{{ i18n.t('result.expected') }}</span>
-                                  <app-data-grid
-                                    [columns]="difference.columns"
-                                    [rows]="difference.expectedRows"
-                                  />
+                        @if (dmlDetails(check.details); as details) {
+                          <div class="diff-block">
+                            <div class="diff-title">{{ i18n.t('result.diffDmlTitle') }}</div>
+                            @for (difference of details.differences; track difference.table) {
+                              <div class="table-diff">
+                                <div class="table-diff-name">
+                                  {{ i18n.t('result.tableName', { name: difference.table }) }}
                                 </div>
-                                <div>
-                                  <span class="grid-label">{{ i18n.t('result.afterQuery') }}</span>
-                                  <app-data-grid
-                                    [columns]="difference.columns"
-                                    [rows]="difference.actualRows"
-                                  />
+                                <div class="grid-compare">
+                                  <div>
+                                    <span class="grid-label">{{ i18n.t('result.expected') }}</span>
+                                    <app-data-grid
+                                      [columns]="difference.columns"
+                                      [rows]="difference.expectedRows"
+                                    />
+                                  </div>
+                                  <div>
+                                    <span class="grid-label">{{ i18n.t('result.afterQuery') }}</span>
+                                    <app-data-grid
+                                      [columns]="difference.columns"
+                                      [rows]="difference.actualRows"
+                                    />
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                          }
-                        </div>
+                            }
+                          </div>
+                        }
                       }
-                    }
 
-                    <p class="result-footnote">{{ i18n.t('result.footnote') }}</p>
+                      <p class="result-footnote">{{ i18n.t('result.footnote') }}</p>
+                    } @else {
+                      <p class="result-footnote">{{ i18n.t('result.codeFootnote') }}</p>
+                    }
                   }
                 } @else if (!submitting() && !attemptError()) {
                   <div class="result-placeholder">
                     <div class="placeholder-icon">▶</div>
                     <h2>{{ i18n.t('result.placeholderHeading') }}</h2>
-                    <p>{{ i18n.t('result.placeholderText') }}</p>
+                    <p>
+                      {{
+                        codeTask()
+                          ? i18n.t('result.codePlaceholderText')
+                          : i18n.t('result.placeholderText')
+                      }}
+                    </p>
                   </div>
                 }
 

@@ -8,7 +8,10 @@ import type {
   Language,
   TaskResponse,
   TaskSummary,
+  TrackId,
 } from './models';
+
+export type SubmissionBody = { sql: string } | { code: string };
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
@@ -25,14 +28,15 @@ export class ApiService {
     return this.http.get<HealthResponse>('/api/health', this.headers());
   }
 
-  listTasks() {
-    return this.http.get<{ tasks: TaskSummary[] }>('/api/tasks', this.headers());
+  listTasks(track?: TrackId) {
+    const url = track ? `/api/tasks?track=${encodeURIComponent(track)}` : '/api/tasks';
+    return this.http.get<{ tasks: TaskSummary[] }>(url, this.headers());
   }
 
-  createTask(topic: string, difficulty: string, language: Language) {
+  createTask(track: TrackId, topic: string, difficulty: string, language: Language) {
     return this.http.post<{ task: TaskSummary }>(
       '/api/tasks',
-      { topic, difficulty, language },
+      { track, topic, difficulty, language },
       this.headers(),
     );
   }
@@ -41,18 +45,18 @@ export class ApiService {
     return this.http.get<{ task: TaskResponse }>(`/api/tasks/${id}`, this.headers());
   }
 
-  submitAttempt(id: string, sql: string) {
+  submitAttempt(id: string, body: SubmissionBody) {
     return this.http.post<AttemptResponse>(
       `/api/tasks/${id}/attempts`,
-      { sql },
+      body,
       this.headers(),
     );
   }
 
-  debugTask(id: string, sql: string) {
+  debugTask(id: string, body: SubmissionBody) {
     return this.http.post<DebugResponse>(
       `/api/tasks/${id}/debug`,
-      { sql },
+      body,
       this.headers(),
     );
   }

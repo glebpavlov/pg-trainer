@@ -509,6 +509,7 @@ export interface AttemptCheck {
   passed: boolean;
   message: string;
   details?: unknown;
+  logs?: string[];
 }
 
 export function compareExecution(
