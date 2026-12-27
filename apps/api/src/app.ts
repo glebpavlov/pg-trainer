@@ -11,6 +11,8 @@ import {
   type TopicDefinition,
 } from './models.js';
 import { runAttempt, type AttemptResponse } from './attempts.js';
+import { runDebug, type DebugResponse } from './debug.js';
+import { SandboxExecutionError } from './sandbox.js';
 import type { LlmStatus } from './llm/geminiClient.js';
 import type { Dataset, SchemaModel } from './models.js';
 
@@ -217,7 +219,10 @@ export async function buildApp(): Promise<FastifyInstance> {
     const rawLimit = (request.query as { limit?: string | number }).limit;
     const limit = Math.min(50, Math.max(1, Number(rawLimit) || 20));
     const result = await appPool.query<TaskRow>(
-      'SELECT * FROM tasks ORDER BY created_at DESC LIMIT $1',
+      `SELECT * FROM tasks
+       WHERE status <> 'failed'
+       ORDER BY created_at DESC
+       LIMIT $1`,
       [limit],
     );
     return { tasks: result.rows.map(toSummary) };
@@ -238,6 +243,37 @@ export async function buildApp(): Promise<FastifyInstance> {
     if (!row) return reply.code(404).send({ error: 'Задание не найдено' });
     if (row.status === 'ready') return { task: await toDetail(row) };
     return { task: toSummary(row) };
+  });
+
+  app.post('/api/tasks/:id/debug', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!UUID_RE.test(id)) return reply.code(404).send({ error: 'Задание не найдено' });
+
+    const body = (request.body ?? {}) as { sql?: unknown };
+    if (typeof body.sql !== 'string' || !body.sql.trim()) {
+      return badRequest(reply, 'Введите SQL-запрос');
+    }
+    if (body.sql.length > 20_000) return badRequest(reply, 'Слишком длинный запрос');
+    if (body.sql.includes('\0')) return badRequest(reply, 'Запрос содержит недопустимый символ');
+
+    const row = await loadTaskRow(id);
+    if (!row) return reply.code(404).send({ error: 'Задание не найдено' });
+    if (row.status !== 'ready') {
+      return reply.code(409).send({ error: 'Задание ещё не готово' });
+    }
+
+    try {
+      const result: DebugResponse = await runDebug(row, body.sql);
+      return result;
+    } catch (error) {
+      if (error instanceof SandboxExecutionError) {
+        return reply.code(422).send({ error: error.message });
+      }
+      if (error instanceof Error && error.message === 'TASK_NOT_READY') {
+        return reply.code(409).send({ error: 'Задание ещё не готово' });
+      }
+      throw error;
+    }
   });
 
   app.post('/api/tasks/:id/attempts', async (request, reply) => {

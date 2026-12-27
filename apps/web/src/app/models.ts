@@ -129,3 +129,22 @@ export interface AttemptResponse {
   durationMs: number;
   checks: AttemptCheck[];
 }
+
+export interface DebugRowsResult {
+  columns: string[];
+  rows: (string | null)[][];
+  truncated: boolean;
+}
+
+export interface DebugTableResult {
+  name: string;
+  columns: string[];
+  rows: (string | null)[][];
+  changed: boolean;
+}
+
+export interface DebugResponse {
+  durationMs: number;
+  rows: DebugRowsResult | null;
+  tables: DebugTableResult[] | null;
+}

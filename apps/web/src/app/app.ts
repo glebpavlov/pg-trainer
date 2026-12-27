@@ -13,12 +13,15 @@ import { firstValueFrom } from 'rxjs';
 import { ApiService } from './api.service';
 import { DataGridComponent } from './data-grid.component';
 import { MarkdownPipe } from './markdown.pipe';
+import { SoundService } from './sound.service';
 import { SqlEditorComponent } from './sql-editor.component';
 import type {
   AttemptCheck,
   AttemptDetails,
   AttemptResponse,
   ColumnDef,
+  DebugResponse,
+  DebugTableResult,
   DmlDetails,
   HealthResponse,
   SelectDetails,
@@ -85,6 +88,7 @@ function errorMessage(error: unknown): string {
 })
 export class App implements OnInit {
   private readonly api = inject(ApiService);
+  private readonly sound = inject(SoundService);
   private loadToken = 0;
 
   @ViewChild(SqlEditorComponent) private sqlEditor?: SqlEditorComponent;
@@ -100,11 +104,14 @@ export class App implements OnInit {
   readonly loadingTask = signal(false);
   readonly creating = signal(false);
   readonly submitting = signal(false);
+  readonly debugging = signal(false);
   readonly globalError = signal<string | null>(null);
   readonly attemptError = signal<string | null>(null);
   readonly result = signal<AttemptResponse | null>(null);
+  readonly debugResult = signal<DebugResponse | null>(null);
+  readonly debugError = signal<string | null>(null);
   readonly editorDoc = signal('');
-  readonly selectedTopic = signal<string>('joins');
+  readonly selectedTopic = signal<string>('any');
   readonly selectedDifficulty = signal<string>('easy');
   readonly hintsShown = signal(0);
   readonly explanationShown = signal(false);
@@ -232,6 +239,8 @@ export class App implements OnInit {
     this.taskDetail.set(null);
     this.result.set(null);
     this.attemptError.set(null);
+    this.debugResult.set(null);
+    this.debugError.set(null);
     this.globalError.set(null);
     this.hintsShown.set(0);
     this.explanationShown.set(false);
@@ -285,20 +294,25 @@ export class App implements OnInit {
 
   async submit(): Promise<void> {
     const task = this.taskDetail();
-    if (!task || this.submitting()) return;
+    if (!task || this.submitting() || this.debugging()) return;
     const sql = this.sqlEditor?.getValue() ?? this.editorDoc();
     if (!sql.trim()) {
       this.attemptError.set('Введите SQL-запрос.');
       return;
     }
 
+    this.sound.unlock();
     this.submitting.set(true);
     this.attemptError.set(null);
     this.result.set(null);
+    this.debugResult.set(null);
+    this.debugError.set(null);
     try {
       const response = await firstValueFrom(this.api.submitAttempt(task.id, sql));
       if (this.taskDetail()?.id !== task.id) return;
       this.result.set(response);
+      if (response.passed) this.sound.playSuccess();
+      else this.sound.playFailure();
       try {
         const refreshed = await firstValueFrom(this.api.getTask(task.id));
         if (refreshed.task.status === 'ready' && 'prompt' in refreshed.task) {
@@ -312,6 +326,33 @@ export class App implements OnInit {
       this.attemptError.set(errorMessage(error));
     } finally {
       this.submitting.set(false);
+    }
+  }
+
+  async debug(): Promise<void> {
+    const task = this.taskDetail();
+    if (!task || this.debugging() || this.submitting()) return;
+    const sql = this.sqlEditor?.getValue() ?? this.editorDoc();
+    if (!sql.trim()) {
+      this.debugResult.set(null);
+      this.debugError.set('Введите SQL-запрос.');
+      return;
+    }
+
+    this.debugging.set(true);
+    this.debugError.set(null);
+    this.debugResult.set(null);
+    this.attemptError.set(null);
+    this.result.set(null);
+    try {
+      const response = await firstValueFrom(this.api.debugTask(task.id, sql));
+      if (this.taskDetail()?.id !== task.id) return;
+      this.debugResult.set(response);
+    } catch (error) {
+      if (this.taskDetail()?.id !== task.id) return;
+      this.debugError.set(errorMessage(error));
+    } finally {
+      this.debugging.set(false);
     }
   }
 
@@ -329,6 +370,10 @@ export class App implements OnInit {
 
   dmlDetails(details: AttemptDetails | undefined): DmlDetails | null {
     return details?.type === 'dml' ? details : null;
+  }
+
+  hasChangedTables(tables: DebugTableResult[]): boolean {
+    return tables.some((table) => table.changed);
   }
 
   showNextHint(): void {

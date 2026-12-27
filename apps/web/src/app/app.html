@@ -288,7 +288,7 @@
                   <button
                     type="button"
                     class="btn btn-primary"
-                    [disabled]="submitting()"
+                    [disabled]="submitting() || debugging()"
                     (click)="submit()"
                   >
                     @if (submitting()) {
@@ -300,8 +300,23 @@
                   </button>
                   <button
                     type="button"
+                    class="btn btn-debug"
+                    [disabled]="submitting() || debugging()"
+                    title="Выполнить запрос только на видимом примере данных: без проверки и без сохранения попытки"
+                    (click)="debug()"
+                  >
+                    @if (debugging()) {
+                      <span class="spinner"></span>
+                      Выполняем…
+                    } @else {
+                      <span class="btn-play">▶</span>
+                      Выполнить на примере
+                    }
+                  </button>
+                  <button
+                    type="button"
                     class="btn btn-ghost"
-                    [disabled]="submitting()"
+                    [disabled]="submitting() || debugging()"
                     (click)="clearEditor()"
                   >
                     Очистить
@@ -314,6 +329,7 @@
                 class="card result-card"
                 [class.result-passed]="result()?.passed"
                 [class.result-failed]="result() && !result()?.passed"
+                [class.result-debug]="debugging() || debugResult() || debugError()"
               >
                 @if (attemptError()) {
                   <div class="alert alert-error" role="alert">
@@ -322,7 +338,89 @@
                   </div>
                 }
 
-                @if (result(); as res) {
+                @if (debugging()) {
+                  <div class="result-placeholder">
+                    <div class="loader-ring"><span></span></div>
+                    <h2>Выполняем на примерных данных…</h2>
+                    <p>Запрос идёт в отдельной временной схеме; изменения будут откачены.</p>
+                  </div>
+                } @else if (debugError()) {
+                  <div class="result-head">
+                    <div class="result-icon debug-icon">▶</div>
+                    <div>
+                      <div class="card-kicker">Отладка на примерных данных</div>
+                      <h2>Запрос не выполнился</h2>
+                      <p>PostgreSQL вернул ошибку. Исправьте запрос и запустите отладку снова.</p>
+                    </div>
+                  </div>
+                  <div class="alert alert-error" role="alert">
+                    <span class="alert-icon">!</span>
+                    <span>{{ debugError() }}</span>
+                  </div>
+                } @else if (debugResult(); as debug) {
+                  <div class="result-head">
+                    <div class="result-icon debug-icon">▶</div>
+                    <div>
+                      <div class="card-kicker">Отладка · только пример данных</div>
+                      <h2>Что выполняет запрос</h2>
+                      <p>
+                        Выполнено на видимом наборе данных за
+                        {{ formatDuration(debug.durationMs) }}. Скрытые наборы не проверялись,
+                        попытка не сохранена, изменения откачены.
+                      </p>
+                    </div>
+                  </div>
+
+                  @if (debug.rows; as rows) {
+                    <div class="debug-section">
+                      <div class="debug-section-head">
+                        <span class="debug-section-title">Результат запроса</span>
+                        <span class="fine-print">
+                          колонок: {{ rows.columns.length }} · строк: {{ rows.rows.length }}
+                        </span>
+                      </div>
+                      <app-data-grid [columns]="rows.columns" [rows]="rows.rows" />
+                      @if (rows.truncated) {
+                        <p class="debug-note">
+                          Показаны первые {{ rows.rows.length }} строк: запрос вернул больше.
+                        </p>
+                      }
+                    </div>
+                  }
+
+                  @if (debug.tables; as tables) {
+                    @if (debug.rows === null || hasChangedTables(tables)) {
+                      <div class="debug-section">
+                        <div class="debug-section-head">
+                          <span class="debug-section-title">
+                            Состояние таблиц после запроса
+                          </span>
+                          @if (!hasChangedTables(tables)) {
+                            <span class="fine-print">данные не изменились</span>
+                          }
+                        </div>
+                        @for (table of tables; track table.name) {
+                          <div class="debug-table" [class.changed]="table.changed">
+                            <div class="debug-table-head">
+                              <code>{{ table.name }}</code>
+                              @if (table.changed) {
+                                <span class="changed-badge">изменена</span>
+                              }
+                              <span class="fine-print">строк: {{ table.rows.length }}</span>
+                            </div>
+                            <app-data-grid [columns]="table.columns" [rows]="table.rows" />
+                          </div>
+                        }
+                      </div>
+                    }
+                  }
+
+                  @if (!debug.rows && !debug.tables) {
+                    <p class="debug-note">
+                      Запрос выполнен, но не вернул строк и не изменил данные.
+                    </p>
+                  }
+                } @else if (result(); as res) {
                   <div class="result-head">
                     <div class="result-icon" [class.ok]="res.passed">
                       {{ res.passed ? '✓' : '✕' }}
@@ -458,8 +556,9 @@
                     <div class="placeholder-icon">▶</div>
                     <h2>Здесь появится результат</h2>
                     <p>
-                      Запрос выполнится в изолированной временной схеме и сравнится с эталоном на
-                      видимом и скрытых наборах данных.
+                      «Проверить запрос» сравнит его с эталоном на видимом и скрытых наборах.
+                      «Выполнить на примере» покажет, что запрос делает на видимом наборе данных,
+                      без проверки и сохранения попытки.
                     </p>
                   </div>
                 }

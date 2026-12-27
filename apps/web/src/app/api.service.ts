@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type {
   AttemptResponse,
+  DebugResponse,
   HealthResponse,
   TaskResponse,
   TaskSummary,
@@ -29,5 +30,9 @@ export class ApiService {
 
   submitAttempt(id: string, sql: string) {
     return this.http.post<AttemptResponse>(`/api/tasks/${id}/attempts`, { sql });
+  }
+
+  debugTask(id: string, sql: string) {
+    return this.http.post<DebugResponse>(`/api/tasks/${id}/debug`, { sql });
   }
 }

@@ -6,11 +6,13 @@ import { runMigrations } from '../../src/migrate.js';
 import {
   closeSandboxPools,
   compareExecution,
+  debugInSandbox,
   dropOrphanSandboxes,
   executeInSandbox,
   SandboxExecutionError,
   withSandbox,
 } from '../../src/sandbox.js';
+import { displayRows } from '../../src/canonical.js';
 import type { Dataset, TaskDraft } from '../../src/models.js';
 import { getTopic } from '../../src/models.js';
 import { validateDraft } from '../../src/generator/validate.js';
@@ -197,6 +199,82 @@ test('sandbox blocks multiple statements, DDL and data changes in SELECT tasks',
     ),
     SandboxExecutionError,
   );
+});
+
+test('debug shows raw query result on one dataset and blocks writes in SELECT tasks', async () => {
+  const schema = draft('SELECT 1').schema;
+  const result = await withSandbox(schema, visibleRows, (s) =>
+    debugInSandbox(
+      s,
+      schema,
+      "SELECT name, country FROM customers WHERE country = 'RU' ORDER BY id",
+      'select',
+    ),
+  );
+  assert.equal(result.tables, null);
+  assert.deepEqual(result.rows?.columns, ['name', 'country']);
+  assert.equal(result.rows?.truncated, false);
+  assert.deepEqual(displayRows(result.rows!.rows), [
+    ['Анна', 'RU'],
+    ['Вера', 'RU'],
+  ]);
+
+  await assert.rejects(
+    withSandbox(schema, visibleRows, (s) =>
+      debugInSandbox(s, schema, 'DELETE FROM orders', 'select'),
+    ),
+    (error: unknown) =>
+      error instanceof SandboxExecutionError && /нельзя изменять данные/.test(error.message),
+  );
+});
+
+test('debug on a DML task shows returned rows, changed tables and always rolls back', async () => {
+  const schema = draft('', 'UPDATE orders SET amount = amount + 10 WHERE customer_id = 1', 'dml')
+    .schema;
+  const returning = await withSandbox(schema, visibleRows, (s) =>
+    debugInSandbox(
+      s,
+      schema,
+      'UPDATE orders SET amount = amount + 10 WHERE customer_id = 1 RETURNING id, amount',
+      'dml',
+    ),
+  );
+  assert.deepEqual(returning.rows?.columns, ['id', 'amount']);
+  assert.equal(returning.rows?.rows.length, 2);
+  const orders = returning.tables?.find((table) => table.name === 'orders');
+  const customers = returning.tables?.find((table) => table.name === 'customers');
+  assert.ok(orders?.changed);
+  assert.equal(customers?.changed, false);
+  assert.deepEqual(
+    displayRows(orders!.rows)
+      .map((row) => Number(row[2]))
+      .sort((a, b) => a - b),
+    [50, 90, 130],
+  );
+
+  const selectOnDml = await withSandbox(schema, visibleRows, (s) =>
+    debugInSandbox(s, schema, 'SELECT id, amount FROM orders ORDER BY id', 'dml'),
+  );
+  assert.equal(selectOnDml.rows?.rows.length, 3);
+  assert.equal(selectOnDml.tables?.every((table) => !table.changed), true);
+  assert.deepEqual(
+    displayRows(selectOnDml.rows!.rows).map((row) => Number(row[1])),
+    [120, 80, 50],
+  );
+});
+
+test('debug truncates results larger than the preview limit', async () => {
+  const schema = draft('SELECT 1').schema;
+  const result = await withSandbox(schema, visibleRows, (s) =>
+    debugInSandbox(
+      s,
+      schema,
+      'SELECT gs.n, c.name FROM generate_series(1, 250) AS gs(n) CROSS JOIN customers c',
+      'select',
+    ),
+  );
+  assert.equal(result.rows?.rows.length, 200);
+  assert.equal(result.rows?.truncated, true);
 });
 
 test('temporary schemas are removed after execution errors', async () => {

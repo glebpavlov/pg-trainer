@@ -78,6 +78,7 @@ function pgErrorText(error: unknown, schemaName: string): string {
   const pgError = error as { message?: string; detail?: string; hint?: string; code?: string };
   let text = pgError.message ?? String(error);
   if (pgError.detail) text += ` Подробности: ${pgError.detail}`;
+  if (pgError.hint) text += ` Подсказка: ${pgError.hint}`;
   return sanitizeDbMessage(text, schemaName);
 }
 
@@ -214,6 +215,28 @@ async function queryRowsWithLimit(
   return { fields, rows };
 }
 
+async function snapshotTablesOnClient(
+  client: import('pg').PoolClient,
+  schemaName: string,
+  schema: SchemaModel,
+): Promise<Record<string, ExpectedTableState>> {
+  const tables: Record<string, ExpectedTableState> = {};
+  for (const table of schema.tables) {
+    const query = `SELECT * FROM ${quoteIdent(schemaName)}.${quoteIdent(table.name)}`;
+    const snapshot = await queryRowsWithLimit(
+      client,
+      query,
+      MAX_STATE_ROWS,
+      `Таблица ${table.name} содержит слишком много строк (лимит ${MAX_STATE_ROWS}).`,
+    );
+    tables[table.name] = {
+      columns: snapshot.fields.map((field) => field.name),
+      rows: sortCanonicalRows(canonicalizeRows(snapshot.fields, snapshot.rows)),
+    };
+  }
+  return tables;
+}
+
 /**
  * Runs one learner/reference statement in a disposable schema. The transaction is
  * always rolled back; SELECT tasks run in a READ ONLY transaction.
@@ -272,23 +295,120 @@ export async function executeInSandbox(
 
     // DML: execute fully, then compare the final table states with the expected ones.
     await client.query('EXECUTE pg_trainer_candidate');
-    const tables: Record<string, ExpectedTableState> = {};
-    for (const table of schema.tables) {
-      const query = `SELECT * FROM ${quoteIdent(schemaName)}.${quoteIdent(table.name)}`;
-      const snapshot = await queryRowsWithLimit(
-        client,
-        query,
-        MAX_STATE_ROWS,
-        `После изменения таблица ${table.name} содержит слишком много строк (лимит ${MAX_STATE_ROWS}).`,
-      );
-      tables[table.name] = {
-        columns: snapshot.fields.map((field) => field.name),
-        rows: sortCanonicalRows(canonicalizeRows(snapshot.fields, snapshot.rows)),
-      };
-    }
+    const tables = await snapshotTablesOnClient(client, schemaName, schema);
     await client.query('ROLLBACK');
     transactionOpen = false;
     return { kind: 'dml', tables };
+  } catch (error) {
+    if (transactionOpen) {
+      try {
+        await client.query('ROLLBACK');
+        transactionOpen = false;
+      } catch {
+        broken = true;
+      }
+    }
+    throw toFriendlyError(error, schemaName);
+  } finally {
+    if (!broken) {
+      try {
+        await client.query('DEALLOCATE ALL');
+      } catch {
+        broken = true;
+      }
+    }
+    client.release(broken);
+  }
+}
+
+export interface DebugExecutionTable {
+  name: string;
+  columns: string[];
+  rows: CanonicalRow[];
+  changed: boolean;
+}
+
+export interface DebugExecutionResult {
+  rows: { columns: string[]; rows: CanonicalRow[]; truncated: boolean } | null;
+  tables: DebugExecutionTable[] | null;
+}
+
+/**
+ * Executes a learner's statement for debugging on a single dataset, without
+ * comparing it with the reference answer. SELECT tasks stay READ ONLY; DML tasks
+ * report both returned rows (if any) and the final state of every table.
+ */
+export async function debugInSandbox(
+  schemaName: string,
+  schema: SchemaModel,
+  sql: string,
+  kind: StatementKind,
+): Promise<DebugExecutionResult> {
+  const client = await sandboxRunnerPool.connect();
+  let transactionOpen = false;
+  let broken = false;
+
+  try {
+    await client.query(kind === 'select' ? 'BEGIN TRANSACTION READ ONLY' : 'BEGIN');
+    transactionOpen = true;
+    await client.query(`SET LOCAL statement_timeout = '${STATEMENT_TIMEOUT_MS}ms'`);
+    await client.query("SET LOCAL lock_timeout = '1500ms'");
+    await client.query("SET LOCAL idle_in_transaction_session_timeout = '7000ms'");
+    await client.query(`SET LOCAL search_path = ${quoteIdent(schemaName)}`);
+    const prepareQuery = {
+      text: `PREPARE pg_trainer_candidate AS ${sql}`,
+      queryMode: 'extended',
+    } as unknown as import('pg').QueryConfig;
+    await client.query(prepareQuery);
+
+    const before = kind === 'dml' ? await snapshotTablesOnClient(client, schemaName, schema) : null;
+
+    const cursor = client.query(
+      new Cursor('EXECUTE pg_trainer_candidate', undefined, {
+        rowMode: 'array',
+        types: rawPgTypes as never,
+      }),
+    ) as unknown as Cursor;
+    let rawRows: unknown[][];
+    try {
+      rawRows = (await cursor.read(MAX_RESULT_ROWS + 1)) as unknown[][];
+    } catch (error) {
+      await closeCursor(cursor);
+      throw error;
+    }
+    const fields =
+      (cursor as unknown as { _result?: { fields?: FieldDef[] } })._result?.fields ?? [];
+    await closeCursor(cursor);
+
+    let rows: DebugExecutionResult['rows'] = null;
+    if (fields.length > 0) {
+      const truncated = rawRows.length > MAX_RESULT_ROWS;
+      const limited = truncated ? rawRows.slice(0, MAX_RESULT_ROWS) : rawRows;
+      rows = {
+        columns: fields.map((field) => field.name),
+        rows: canonicalizeRows(fields, limited),
+        truncated,
+      };
+    }
+
+    let tables: DebugExecutionResult['tables'] = null;
+    if (before) {
+      const after = await snapshotTablesOnClient(client, schemaName, schema);
+      tables = schema.tables.map((table) => {
+        const previous = before[table.name]!;
+        const state = after[table.name]!;
+        return {
+          name: table.name,
+          columns: state.columns,
+          rows: state.rows,
+          changed: !rowsEqual(previous.rows, state.rows, false),
+        };
+      });
+    }
+
+    await client.query('ROLLBACK');
+    transactionOpen = false;
+    return { rows, tables };
   } catch (error) {
     if (transactionOpen) {
       try {
@@ -316,24 +436,11 @@ export async function snapshotState(
   schema: SchemaModel,
 ): Promise<Record<string, ExpectedTableState>> {
   const client = await sandboxRunnerPool.connect();
-  const tables: Record<string, ExpectedTableState> = {};
   try {
     await client.query('BEGIN TRANSACTION READ ONLY');
     await client.query(`SET LOCAL statement_timeout = '${STATEMENT_TIMEOUT_MS}ms'`);
     await client.query(`SET LOCAL search_path = ${quoteIdent(schemaName)}`);
-    for (const table of schema.tables) {
-      const query = `SELECT * FROM ${quoteIdent(schemaName)}.${quoteIdent(table.name)}`;
-      const snapshot = await queryRowsWithLimit(
-        client,
-        query,
-        MAX_STATE_ROWS,
-        `Таблица ${table.name} содержит слишком много строк (лимит ${MAX_STATE_ROWS}).`,
-      );
-      tables[table.name] = {
-        columns: snapshot.fields.map((field) => field.name),
-        rows: sortCanonicalRows(canonicalizeRows(snapshot.fields, snapshot.rows)),
-      };
-    }
+    const tables = await snapshotTablesOnClient(client, schemaName, schema);
     await client.query('ROLLBACK');
     return tables;
   } catch (error) {
