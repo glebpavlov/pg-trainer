@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import https from 'node:https';
 import { SocksProxyAgent } from 'socks-proxy-agent';
 import { appPool } from '../db.js';
+import { DEFAULT_LANGUAGE, t, type Language } from '../i18n.js';
 
 export class LlmUnavailableError extends Error {
   constructor(
@@ -43,6 +44,7 @@ export interface GeminiRequest {
   responseSchema: object;
   maxOutputTokens?: number;
   temperature?: number;
+  language?: Language;
 }
 
 export interface GeminiResult {
@@ -371,10 +373,9 @@ export class GeminiClient {
   }
 
   private async generateSerial(request: GeminiRequest): Promise<GeminiResult> {
+    const language = request.language ?? DEFAULT_LANGUAGE;
     if (this.keyEntries.length === 0) {
-      throw new LlmUnavailableError(
-        'Не настроены ключи Gemini. Добавьте GEMINI_API_KEYS в .env и перезапустите приложение.',
-      );
+      throw new LlmUnavailableError(t(language, 'llm.noKeys'));
     }
 
     await this.ensureRows();
@@ -398,7 +399,7 @@ export class GeminiClient {
       5,
       this.keyEntries.length + Math.max(1, this.proxyEntries.length),
     );
-    let lastProblem = 'нет доступных попыток';
+    let lastProblem = t(language, 'llm.noAttempts');
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       const now = Date.now();
@@ -423,9 +424,9 @@ export class GeminiClient {
             })),
           ) ?? new Date(now + this.config.defaultKeyQuotaCooldownMs);
         throw new LlmUnavailableError(
-          `Все ключи Gemini сейчас на паузе из-за лимитов. Следующая попытка возможна после ${retryAt.toLocaleTimeString(
-            'ru-RU',
-          )}.`,
+          t(language, 'llm.keysPaused', {
+            time: retryAt.toLocaleTimeString(language === 'ru' ? 'ru-RU' : 'en-US'),
+          }),
           retryAt,
         );
       }
@@ -447,10 +448,7 @@ export class GeminiClient {
               cooldownUntil: proxyStates.get(entry.hash)?.cooldownUntil ?? null,
             })),
           );
-          throw new LlmUnavailableError(
-            'Все SOCKS5-прокси временно недоступны. Попробуйте позже.',
-            retryAt,
-          );
+          throw new LlmUnavailableError(t(language, 'llm.proxiesPaused'), retryAt);
         }
       }
 
@@ -485,7 +483,7 @@ export class GeminiClient {
         console.warn(
           `[llm] ${keyLabel} via ${proxyLabel}: network error after ${duration}ms (${networkMessage})`,
         );
-        lastProblem = `сетевая ошибка через ${proxyLabel}`;
+        lastProblem = t(language, 'llm.networkError', { proxy: proxyLabel });
         if (proxy) {
           await this.markProxyFailure(
             proxy.hash,
@@ -515,7 +513,7 @@ export class GeminiClient {
         try {
           parsed = JSON.parse(http.body);
         } catch {
-          throw new LlmOutputError('Gemini вернул некорректный JSON-ответ');
+          throw new LlmOutputError(t(language, 'llm.invalidJson'));
         }
 
         const candidate = parsed.candidates?.[0];
@@ -527,14 +525,14 @@ export class GeminiClient {
 
         if (parsed.promptFeedback?.blockReason) {
           throw new LlmOutputError(
-            `Gemini заблокировал генерацию: ${parsed.promptFeedback.blockReason}`,
+            t(language, 'llm.blocked', { reason: parsed.promptFeedback.blockReason }),
           );
         }
         if (!text) {
-          throw new LlmOutputError('Gemini вернул пустой ответ');
+          throw new LlmOutputError(t(language, 'llm.empty'));
         }
         if (finishReason === 'MAX_TOKENS') {
-          throw new LlmOutputError('Ответ Gemini обрезан по лимиту токенов');
+          throw new LlmOutputError(t(language, 'llm.truncated'));
         }
 
         console.log(
@@ -565,7 +563,7 @@ export class GeminiClient {
           status: 429,
         });
         if (proxy) await this.touchProxy(proxy.hash);
-        lastProblem = `лимит ключа ${keyLabel}`;
+        lastProblem = t(language, 'llm.keyLimit', { key: keyLabel });
         console.warn(
           `[llm] ${keyLabel} via ${proxyLabel}: 429 quota, key cooldown ${Math.round(
             cooldownMs / 1000,
@@ -581,7 +579,7 @@ export class GeminiClient {
           status: http.status,
         });
         if (proxy) await this.touchProxy(proxy.hash);
-        lastProblem = `ключ ${keyLabel} отклонён`;
+        lastProblem = t(language, 'llm.keyRejected', { key: keyLabel });
         console.warn(`[llm] ${keyLabel} via ${proxyLabel}: ${http.status} key rejected`);
         continue;
       }
@@ -593,7 +591,7 @@ export class GeminiClient {
           status: http.status,
         });
         if (proxy) await this.touchProxy(proxy.hash);
-        lastProblem = `Gemini временно недоступен (${http.status})`;
+        lastProblem = t(language, 'llm.unavailableStatus', { status: http.status });
         console.warn(`[llm] ${keyLabel} via ${proxyLabel}: ${http.status} server error`);
         continue;
       }
@@ -605,14 +603,14 @@ export class GeminiClient {
         status: http.status,
       });
       throw new LlmFatalError(
-        `Gemini отклонил запрос (${http.status}): ${this.sanitize(info.message)}`,
+        t(language, 'llm.rejected', {
+          status: http.status,
+          message: this.sanitize(info.message),
+        }),
       );
     }
 
-    throw new LlmUnavailableError(
-      `Не удалось получить ответ Gemini: ${lastProblem}. Попробуйте сгенерировать задание ещё раз позже.`,
-      null,
-    );
+    throw new LlmUnavailableError(t(language, 'llm.failed', { problem: lastProblem }), null);
   }
 
   async getStatus(): Promise<LlmStatus> {

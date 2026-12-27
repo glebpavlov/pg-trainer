@@ -1,5 +1,6 @@
 export type TaskStatus = 'queued' | 'generating' | 'ready' | 'failed';
 export type StatementKind = 'select' | 'dml';
+export type Language = 'ru' | 'en';
 export type ColumnType =
   | 'integer'
   | 'bigint'
@@ -33,6 +34,7 @@ export interface TaskSummary {
   status: TaskStatus;
   topic: string;
   difficulty: string;
+  language: Language;
   title: string | null;
   error: string | null;
   createdAt: string;

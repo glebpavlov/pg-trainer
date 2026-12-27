@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import Cursor from 'pg-cursor';
 import type { FieldDef } from 'pg';
 import { config } from './config.js';
+import { DEFAULT_LANGUAGE, t, type Language } from './i18n.js';
 import {
   canonicalizeRows,
   rowsEqual,
@@ -70,19 +71,33 @@ function newSchemaName(): string {
   return `s_${randomUUID().replaceAll('-', '')}`;
 }
 
-function sanitizeDbMessage(message: string, schemaName: string): string {
-  return message.replaceAll(`${schemaName}.`, '').replaceAll(schemaName, 'схема');
+function sanitizeDbMessage(
+  message: string,
+  schemaName: string,
+  language: Language = DEFAULT_LANGUAGE,
+): string {
+  return message
+    .replaceAll(`${schemaName}.`, '')
+    .replaceAll(schemaName, t(language, 'sandbox.schemaWord'));
 }
 
-function pgErrorText(error: unknown, schemaName: string): string {
+function pgErrorText(
+  error: unknown,
+  schemaName: string,
+  language: Language = DEFAULT_LANGUAGE,
+): string {
   const pgError = error as { message?: string; detail?: string; hint?: string; code?: string };
   let text = pgError.message ?? String(error);
-  if (pgError.detail) text += ` Подробности: ${pgError.detail}`;
-  if (pgError.hint) text += ` Подсказка: ${pgError.hint}`;
-  return sanitizeDbMessage(text, schemaName);
+  if (pgError.detail) text += ` ${t(language, 'sandbox.details')} ${pgError.detail}`;
+  if (pgError.hint) text += ` ${t(language, 'sandbox.hint')} ${pgError.hint}`;
+  return sanitizeDbMessage(text, schemaName, language);
 }
 
-function toFriendlyError(error: unknown, schemaName: string): SandboxExecutionError {
+function toFriendlyError(
+  error: unknown,
+  schemaName: string,
+  language: Language = DEFAULT_LANGUAGE,
+): SandboxExecutionError {
   if (error instanceof SandboxExecutionError) return error;
   if (error instanceof ModelError) return new SandboxExecutionError(error.message);
 
@@ -91,36 +106,41 @@ function toFriendlyError(error: unknown, schemaName: string): SandboxExecutionEr
   const code = pgError.code ?? null;
 
   if (/cannot insert multiple commands into a prepared statement/i.test(message)) {
-    return new SandboxExecutionError('Нужно отправить ровно один SQL-оператор.', code);
+    return new SandboxExecutionError(t(language, 'sandbox.multipleStatements'), code);
   }
   if (code === '25006' || /read-only transaction/i.test(message)) {
-    return new SandboxExecutionError('В задании на SELECT нельзя изменять данные.', code);
+    return new SandboxExecutionError(t(language, 'sandbox.readOnly'), code);
   }
   if (code === '57014') {
     return new SandboxExecutionError(
-      `Запрос выполнялся слишком долго (лимит ${STATEMENT_TIMEOUT_MS / 1000} с).`,
+      t(language, 'sandbox.timeout', { seconds: STATEMENT_TIMEOUT_MS / 1000 }),
       code,
     );
   }
   if (code === '42P02') {
-    return new SandboxExecutionError(
-      'Не используйте параметры вида $1: запрос должен быть самодостаточным.',
-      code,
-    );
+    return new SandboxExecutionError(t(language, 'sandbox.parameters'), code);
   }
   if (code === '42601') {
     return new SandboxExecutionError(
-      `Синтаксическая ошибка PostgreSQL: ${sanitizeDbMessage(message, schemaName)}`,
+      t(language, 'sandbox.syntax', {
+        message: sanitizeDbMessage(message, schemaName, language),
+      }),
       code,
     );
   }
   return new SandboxExecutionError(
-    `PostgreSQL: ${pgErrorText(error, schemaName)}`,
+    t(language, 'sandbox.postgres', {
+      message: pgErrorText(error, schemaName, language),
+    }),
     code,
   );
 }
 
-async function createSandbox(schema: SchemaModel, rows: SeedRow[]): Promise<string> {
+async function createSandbox(
+  schema: SchemaModel,
+  rows: SeedRow[],
+  language: Language = DEFAULT_LANGUAGE,
+): Promise<string> {
   validateSchemaModel(schema);
   const schemaName = newSchemaName();
   const client = await sandboxAdminPool.connect();
@@ -154,7 +174,9 @@ async function createSandbox(schema: SchemaModel, rows: SeedRow[]): Promise<stri
       // A failed DROP leaves an orphan schema; startup cleanup removes it.
     }
     throw new SandboxExecutionError(
-      `Не удалось загрузить данные задания в песочницу: ${pgErrorText(error, schemaName)}`,
+      t(language, 'sandbox.loadFailed', {
+        details: pgErrorText(error, schemaName, language),
+      }),
     );
   } finally {
     client.release();
@@ -176,8 +198,9 @@ export async function withSandbox<T>(
   schema: SchemaModel,
   rows: SeedRow[],
   callback: (schemaName: string) => Promise<T>,
+  language: Language = DEFAULT_LANGUAGE,
 ): Promise<T> {
-  const schemaName = await createSandbox(schema, rows);
+  const schemaName = await createSandbox(schema, rows, language);
   try {
     return await callback(schemaName);
   } finally {
@@ -219,6 +242,7 @@ async function snapshotTablesOnClient(
   client: import('pg').PoolClient,
   schemaName: string,
   schema: SchemaModel,
+  language: Language = DEFAULT_LANGUAGE,
 ): Promise<Record<string, ExpectedTableState>> {
   const tables: Record<string, ExpectedTableState> = {};
   for (const table of schema.tables) {
@@ -227,7 +251,10 @@ async function snapshotTablesOnClient(
       client,
       query,
       MAX_STATE_ROWS,
-      `Таблица ${table.name} содержит слишком много строк (лимит ${MAX_STATE_ROWS}).`,
+      t(language, 'sandbox.tableTooManyRows', {
+        table: table.name,
+        limit: MAX_STATE_ROWS,
+      }),
     );
     tables[table.name] = {
       columns: snapshot.fields.map((field) => field.name),
@@ -246,6 +273,7 @@ export async function executeInSandbox(
   schema: SchemaModel,
   sql: string,
   kind: StatementKind,
+  language: Language = DEFAULT_LANGUAGE,
 ): Promise<ExecutionResult> {
   const client = await sandboxRunnerPool.connect();
   let transactionOpen = false;
@@ -283,7 +311,7 @@ export async function executeInSandbox(
       await closeCursor(cursor);
       if (rawRows.length > MAX_RESULT_ROWS) {
         throw new SandboxExecutionError(
-          `Запрос вернул больше ${MAX_RESULT_ROWS} строк. Для учебного задания это слишком много.`,
+          t(language, 'sandbox.selectTooManyRows', { limit: MAX_RESULT_ROWS }),
         );
       }
       const columns = fields.map((field) => field.name);
@@ -295,7 +323,7 @@ export async function executeInSandbox(
 
     // DML: execute fully, then compare the final table states with the expected ones.
     await client.query('EXECUTE pg_trainer_candidate');
-    const tables = await snapshotTablesOnClient(client, schemaName, schema);
+    const tables = await snapshotTablesOnClient(client, schemaName, schema, language);
     await client.query('ROLLBACK');
     transactionOpen = false;
     return { kind: 'dml', tables };
@@ -308,7 +336,7 @@ export async function executeInSandbox(
         broken = true;
       }
     }
-    throw toFriendlyError(error, schemaName);
+    throw toFriendlyError(error, schemaName, language);
   } finally {
     if (!broken) {
       try {
@@ -343,6 +371,7 @@ export async function debugInSandbox(
   schema: SchemaModel,
   sql: string,
   kind: StatementKind,
+  language: Language = DEFAULT_LANGUAGE,
 ): Promise<DebugExecutionResult> {
   const client = await sandboxRunnerPool.connect();
   let transactionOpen = false;
@@ -361,7 +390,8 @@ export async function debugInSandbox(
     } as unknown as import('pg').QueryConfig;
     await client.query(prepareQuery);
 
-    const before = kind === 'dml' ? await snapshotTablesOnClient(client, schemaName, schema) : null;
+    const before =
+      kind === 'dml' ? await snapshotTablesOnClient(client, schemaName, schema, language) : null;
 
     const cursor = client.query(
       new Cursor('EXECUTE pg_trainer_candidate', undefined, {
@@ -393,7 +423,7 @@ export async function debugInSandbox(
 
     let tables: DebugExecutionResult['tables'] = null;
     if (before) {
-      const after = await snapshotTablesOnClient(client, schemaName, schema);
+      const after = await snapshotTablesOnClient(client, schemaName, schema, language);
       tables = schema.tables.map((table) => {
         const previous = before[table.name]!;
         const state = after[table.name]!;
@@ -418,7 +448,7 @@ export async function debugInSandbox(
         broken = true;
       }
     }
-    throw toFriendlyError(error, schemaName);
+    throw toFriendlyError(error, schemaName, language);
   } finally {
     if (!broken) {
       try {
@@ -434,13 +464,14 @@ export async function debugInSandbox(
 export async function snapshotState(
   schemaName: string,
   schema: SchemaModel,
+  language: Language = DEFAULT_LANGUAGE,
 ): Promise<Record<string, ExpectedTableState>> {
   const client = await sandboxRunnerPool.connect();
   try {
     await client.query('BEGIN TRANSACTION READ ONLY');
     await client.query(`SET LOCAL statement_timeout = '${STATEMENT_TIMEOUT_MS}ms'`);
     await client.query(`SET LOCAL search_path = ${quoteIdent(schemaName)}`);
-    const tables = await snapshotTablesOnClient(client, schemaName, schema);
+    const tables = await snapshotTablesOnClient(client, schemaName, schema, language);
     await client.query('ROLLBACK');
     return tables;
   } catch (error) {
@@ -449,7 +480,7 @@ export async function snapshotState(
     } catch {
       // ignore cleanup error
     }
-    throw toFriendlyError(error, schemaName);
+    throw toFriendlyError(error, schemaName, language);
   } finally {
     client.release();
   }
@@ -484,6 +515,7 @@ export function compareExecution(
   expected: ExpectedSelect | ExpectedDml,
   actual: ExecutionResult,
   ordered: boolean,
+  language: Language = DEFAULT_LANGUAGE,
 ): { passed: boolean; reason?: string; details?: unknown } {
   if (expected.kind === 'select' && actual.kind === 'select') {
     const expectedColumns = expected.columns.map((name) => name.toLowerCase());
@@ -491,7 +523,10 @@ export function compareExecution(
     if (expectedColumns.length !== actualColumns.length) {
       return {
         passed: false,
-        reason: `Нужно ${expectedColumns.length} колонок, запрос вернул ${actualColumns.length}.`,
+        reason: t(language, 'compare.columnCount', {
+          expected: expectedColumns.length,
+          actual: actualColumns.length,
+        }),
         details: {
           type: 'select',
           expectedColumns: expected.columns,
@@ -504,7 +539,7 @@ export function compareExecution(
     if (expectedColumns.some((name, index) => name !== actualColumns[index])) {
       return {
         passed: false,
-        reason: 'Названия или порядок колонок не совпадают с условием.',
+        reason: t(language, 'compare.columnMismatch'),
         details: {
           type: 'select',
           expectedColumns: expected.columns,
@@ -518,9 +553,7 @@ export function compareExecution(
     if (same) return { passed: true };
     return {
       passed: false,
-      reason: ordered
-        ? 'Строки или их порядок отличаются от ожидаемых.'
-        : 'Набор строк отличается от ожидаемого.',
+      reason: t(language, ordered ? 'compare.rowOrder' : 'compare.rowSet'),
       details: {
         type: 'select',
         expectedColumns: expected.columns,
@@ -564,7 +597,7 @@ export function compareExecution(
     if (differences.length === 0) return { passed: true };
     return {
       passed: false,
-      reason: 'Итоговое состояние таблиц отличается от требуемого.',
+      reason: t(language, 'compare.dmlState'),
       details: {
         type: 'dml',
         differences,
@@ -572,7 +605,7 @@ export function compareExecution(
     };
   }
 
-  return { passed: false, reason: 'Тип результата не соответствует заданию.' };
+  return { passed: false, reason: t(language, 'compare.kindMismatch') };
 }
 
 export async function dropOrphanSandboxes(): Promise<void> {

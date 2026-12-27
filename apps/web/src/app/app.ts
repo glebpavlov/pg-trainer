@@ -12,6 +12,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from './api.service';
 import { DataGridComponent } from './data-grid.component';
+import { I18nService, type Language, type TranslationKey } from './i18n.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { SoundService } from './sound.service';
 import { SqlEditorComponent } from './sql-editor.component';
@@ -38,45 +39,27 @@ interface TableView {
   rows: (string | null)[][];
 }
 
-const TOPIC_OPTIONS = [
-  { id: 'any', label: 'Любая тема' },
-  { id: 'joins', label: 'JOIN и связи таблиц' },
-  { id: 'aggregates', label: 'GROUP BY, HAVING, агрегаты' },
-  { id: 'subqueries', label: 'Подзапросы' },
-  { id: 'cte', label: 'CTE (WITH)' },
-  { id: 'windows', label: 'Оконные функции' },
-  { id: 'dml', label: 'INSERT / UPDATE / DELETE' },
-] as const;
+const TOPIC_IDS = ['any', 'joins', 'aggregates', 'subqueries', 'cte', 'windows', 'dml'] as const;
+const DIFFICULTY_IDS = ['easy', 'medium', 'hard'] as const;
 
-const DIFFICULTY_OPTIONS = [
-  { id: 'easy', label: 'Легко' },
-  { id: 'medium', label: 'Средне' },
-  { id: 'hard', label: 'Сложно' },
-] as const;
-
-const DIFFICULTY_LABELS: Record<string, string> = {
-  easy: 'Легко',
-  medium: 'Средне',
-  hard: 'Сложно',
+const TOPIC_LABEL_KEYS: Record<string, TranslationKey> = {
+  any: 'topic.any',
+  joins: 'topic.joins',
+  aggregates: 'topic.aggregates',
+  subqueries: 'topic.subqueries',
+  cte: 'topic.cte',
+  windows: 'topic.windows',
+  dml: 'topic.dml',
 };
 
-const TOPIC_LABELS: Record<string, string> = Object.fromEntries(
-  TOPIC_OPTIONS.map((topic) => [topic.id, topic.label]),
-);
+const DIFFICULTY_LABEL_KEYS: Record<string, TranslationKey> = {
+  easy: 'difficulty.easy',
+  medium: 'difficulty.medium',
+  hard: 'difficulty.hard',
+};
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof HttpErrorResponse) {
-    const payload = error.error as { error?: unknown } | null;
-    if (payload && typeof payload.error === 'string') return payload.error;
-    if (error.status === 0) return 'Нет соединения с API. Проверьте, что backend запущен.';
-    return `Ошибка запроса (${error.status})`;
-  }
-  if (error instanceof Error) return error.message;
-  return 'Неизвестная ошибка';
 }
 
 @Component({
@@ -89,12 +72,22 @@ function errorMessage(error: unknown): string {
 export class App implements OnInit {
   private readonly api = inject(ApiService);
   private readonly sound = inject(SoundService);
+  readonly i18n = inject(I18nService);
   private loadToken = 0;
 
   @ViewChild(SqlEditorComponent) private sqlEditor?: SqlEditorComponent;
 
-  readonly topicOptions = TOPIC_OPTIONS;
-  readonly difficultyOptions = DIFFICULTY_OPTIONS;
+  readonly languages = [
+    { id: 'ru' as const, label: 'RU', title: 'Русский' },
+    { id: 'en' as const, label: 'EN', title: 'English' },
+  ];
+
+  readonly topicOptions = computed(() =>
+    TOPIC_IDS.map((id) => ({ id, label: this.i18n.t(TOPIC_LABEL_KEYS[id]!) })),
+  );
+  readonly difficultyOptions = computed(() =>
+    DIFFICULTY_IDS.map((id) => ({ id, label: this.i18n.t(DIFFICULTY_LABEL_KEYS[id]!) })),
+  );
 
   readonly health = signal<HealthResponse | null>(null);
   readonly healthFailed = signal(false);
@@ -121,27 +114,30 @@ export class App implements OnInit {
     const health = this.health();
     if (!health) {
       return this.healthFailed()
-        ? { text: 'API недоступен', tone: 'danger' as const }
-        : { text: 'Проверяем соединение…', tone: 'muted' as const };
+        ? { text: this.i18n.t('llm.apiUnavailable'), tone: 'danger' as const }
+        : { text: this.i18n.t('llm.checking'), tone: 'muted' as const };
     }
     const llm = health.llm;
     if (!llm?.configured) {
-      return { text: 'Gemini не настроен', tone: 'danger' as const };
+      return { text: this.i18n.t('llm.notConfigured'), tone: 'danger' as const };
     }
     if (llm.proxyCount > 0 && llm.availableProxies === 0) {
       return {
-        text: `Прокси на паузе до ${this.timeLabel(llm.nextProxyAt)}`,
+        text: this.i18n.t('llm.proxiesPaused', { time: this.timeLabel(llm.nextProxyAt) }),
         tone: 'warn' as const,
       };
     }
     if (llm.availableKeys === 0) {
       return {
-        text: `Ключи на паузе до ${this.timeLabel(llm.nextKeyAt)}`,
+        text: this.i18n.t('llm.keysPaused', { time: this.timeLabel(llm.nextKeyAt) }),
         tone: 'warn' as const,
       };
     }
     return {
-      text: `Gemini готов · ключей ${llm.availableKeys}/${llm.keyCount}`,
+      text: this.i18n.t('llm.ready', {
+        available: llm.availableKeys,
+        total: llm.keyCount,
+      }),
       tone: 'ok' as const,
     };
   });
@@ -179,6 +175,27 @@ export class App implements OnInit {
     void this.initialize();
   }
 
+  setLanguage(language: Language): void {
+    if (this.i18n.language() === language) return;
+    this.i18n.setLanguage(language);
+    void this.refreshHealth();
+  }
+
+  languageName(language: Language): string {
+    return this.i18n.languageName(language);
+  }
+
+  private errorMessage(error: unknown): string {
+    if (error instanceof HttpErrorResponse) {
+      const payload = error.error as { error?: unknown } | null;
+      if (payload && typeof payload.error === 'string') return payload.error;
+      if (error.status === 0) return this.i18n.t('error.noConnection');
+      return this.i18n.t('error.requestStatus', { status: error.status });
+    }
+    if (error instanceof Error) return error.message;
+    return this.i18n.t('error.unknown');
+  }
+
   private async initialize(): Promise<void> {
     await Promise.all([this.refreshHealth(), this.refreshTasks()]);
     const tasks = this.tasks();
@@ -214,13 +231,17 @@ export class App implements OnInit {
     this.globalError.set(null);
     try {
       const response = await firstValueFrom(
-        this.api.createTask(this.selectedTopic(), this.selectedDifficulty()),
+        this.api.createTask(
+          this.selectedTopic(),
+          this.selectedDifficulty(),
+          this.i18n.language(),
+        ),
       );
       this.currentTask.set(response.task);
       void this.openTask(response.task.id);
       await this.refreshTasks();
     } catch (error) {
-      this.globalError.set(errorMessage(error));
+      this.globalError.set(this.errorMessage(error));
     } finally {
       this.creating.set(false);
     }
@@ -273,7 +294,7 @@ export class App implements OnInit {
       } catch (error) {
         if (token !== this.loadToken) return;
         this.loadingTask.set(false);
-        this.globalError.set(errorMessage(error));
+        this.globalError.set(this.errorMessage(error));
         return;
       }
     }
@@ -284,7 +305,9 @@ export class App implements OnInit {
     if (latest && !latest.passed) {
       this.editorDoc.set(latest.sql);
     } else {
-      this.editorDoc.set(`-- ${task.title}\n-- Напишите SQL-запрос и нажмите Ctrl/⌘ + Enter\n\n`);
+      this.editorDoc.set(
+        `-- ${task.title}\n-- ${this.i18n.t('editor.placeholderComment')}\n\n`,
+      );
     }
   }
 
@@ -297,7 +320,7 @@ export class App implements OnInit {
     if (!task || this.submitting() || this.debugging()) return;
     const sql = this.sqlEditor?.getValue() ?? this.editorDoc();
     if (!sql.trim()) {
-      this.attemptError.set('Введите SQL-запрос.');
+      this.attemptError.set(this.i18n.t('error.enterSql'));
       return;
     }
 
@@ -323,7 +346,7 @@ export class App implements OnInit {
       }
       await Promise.all([this.refreshTasks(), this.refreshHealth()]);
     } catch (error) {
-      this.attemptError.set(errorMessage(error));
+      this.attemptError.set(this.errorMessage(error));
     } finally {
       this.submitting.set(false);
     }
@@ -335,7 +358,7 @@ export class App implements OnInit {
     const sql = this.sqlEditor?.getValue() ?? this.editorDoc();
     if (!sql.trim()) {
       this.debugResult.set(null);
-      this.debugError.set('Введите SQL-запрос.');
+      this.debugError.set(this.i18n.t('error.enterSql'));
       return;
     }
 
@@ -350,7 +373,7 @@ export class App implements OnInit {
       this.debugResult.set(response);
     } catch (error) {
       if (this.taskDetail()?.id !== task.id) return;
-      this.debugError.set(errorMessage(error));
+      this.debugError.set(this.errorMessage(error));
     } finally {
       this.debugging.set(false);
     }
@@ -395,24 +418,14 @@ export class App implements OnInit {
   }
 
   topicLabel(id: string): string {
-    return TOPIC_LABELS[id] ?? this.health()?.topics.find((topic) => topic.id === id)?.label ?? id;
+    const key = TOPIC_LABEL_KEYS[id];
+    if (key) return this.i18n.t(key);
+    return this.health()?.topics.find((topic) => topic.id === id)?.label ?? id;
   }
 
   difficultyLabel(id: string): string {
-    return DIFFICULTY_LABELS[id] ?? id;
-  }
-
-  statusLabel(status: TaskSummary['status']): string {
-    switch (status) {
-      case 'queued':
-        return 'В очереди';
-      case 'generating':
-        return 'Генерация';
-      case 'ready':
-        return 'Готово';
-      case 'failed':
-        return 'Ошибка';
-    }
+    const key = DIFFICULTY_LABEL_KEYS[id];
+    return key ? this.i18n.t(key) : id;
   }
 
   countPassed(checks: AttemptCheck[]): number {
@@ -420,14 +433,19 @@ export class App implements OnInit {
   }
 
   formatDuration(ms: number): string {
-    return ms < 1000 ? `${ms} мс` : `${(ms / 1000).toFixed(1)} с`;
+    return ms < 1000
+      ? this.i18n.t('duration.ms', { value: ms })
+      : this.i18n.t('duration.s', { value: (ms / 1000).toFixed(1) });
   }
 
   timeLabel(value: string | null): string {
     if (!value) return '—';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return '—';
-    return new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(date);
+    return new Intl.DateTimeFormat(this.i18n.locale(), {
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date);
   }
 
   trackCheck(_: number, check: AttemptCheck): string {

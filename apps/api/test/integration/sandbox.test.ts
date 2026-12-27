@@ -291,6 +291,50 @@ test('temporary schemas are removed after execution errors', async () => {
   assert.equal(leftovers.rows[0]!.count, '0');
 });
 
+test('sandbox errors and comparisons are localized in English', async () => {
+  const schema = draft('SELECT 1').schema;
+
+  await assert.rejects(
+    withSandbox(schema, visibleRows, (s) =>
+      executeInSandbox(s, schema, 'DELETE FROM orders', 'select', 'en'),
+    ),
+    (error: unknown) =>
+      error instanceof SandboxExecutionError &&
+      /A SELECT task cannot modify data/.test(error.message),
+  );
+
+  await assert.rejects(
+    withSandbox(schema, visibleRows, (s) =>
+      debugInSandbox(s, schema, 'SELECT * FORM orders', 'select', 'en'),
+    ),
+    (error: unknown) =>
+      error instanceof SandboxExecutionError &&
+      /PostgreSQL syntax error/.test(error.message),
+  );
+
+  const actual = await withSandbox(schema, visibleRows, (s) =>
+    executeInSandbox(s, schema, 'SELECT 2 AS x', 'select', 'en'),
+  );
+  const comparison = compareExecution(
+    { kind: 'select', columns: ['x'], rows: [[['num', '1']]] },
+    actual,
+    false,
+    'en',
+  );
+  assert.equal(comparison.passed, false);
+  assert.equal(comparison.reason, 'The set of rows differs from the expected result.');
+});
+
+test('tasks table stores the generation language with Russian default', async () => {
+  await runMigrations();
+  const column = await appPool.query<{ column_default: string | null }>(
+    `SELECT column_default
+     FROM information_schema.columns
+     WHERE table_name = 'tasks' AND column_name = 'language'`,
+  );
+  assert.match(column.rows[0]?.column_default ?? '', /'ru'/);
+});
+
 test.after(async () => {
   await Promise.allSettled([appPool.end(), closeSandboxPools()]);
 });

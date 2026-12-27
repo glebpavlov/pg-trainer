@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core';
+import { I18nService } from './i18n.service';
 
 @Component({
   selector: 'app-data-grid',
@@ -30,7 +31,7 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
           }
           @if (rows.length === 0) {
             <tr>
-              <td class="empty-grid" [attr.colspan]="columns.length || 1">Нет строк</td>
+              <td class="empty-grid" [attr.colspan]="columns.length || 1">{{ i18n.t('grid.empty') }}</td>
             </tr>
           }
         </tbody>
@@ -39,6 +40,8 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
   `,
 })
 export class DataGridComponent {
+  readonly i18n = inject(I18nService);
+
   @Input({ required: true }) columns!: string[];
   @Input({ required: true }) rows!: (string | null)[][];
 }

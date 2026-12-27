@@ -1,4 +1,5 @@
 import type { CanonicalRow } from './canonical.js';
+import type { Language } from './i18n.js';
 
 export const COLUMN_TYPES = [
   'integer',
@@ -94,7 +95,7 @@ export interface TaskDraft {
 
 export interface TopicDefinition {
   id: string;
-  label: string;
+  labels: Record<Language, string>;
   kind: StatementKind | null;
   instruction: string;
 }
@@ -102,49 +103,49 @@ export interface TopicDefinition {
 export const TOPICS: TopicDefinition[] = [
   {
     id: 'any',
-    label: 'Любая тема',
+    labels: { ru: 'Любая тема', en: 'Any topic' },
     kind: null,
     instruction:
       'Choose one fresh, practical SQL topic yourself (joins, grouping, subqueries, CTE, window functions, or a single data-modifying statement).',
   },
   {
     id: 'joins',
-    label: 'JOIN и связи таблиц',
+    labels: { ru: 'JOIN и связи таблиц', en: 'JOINs and table relationships' },
     kind: 'select',
     instruction:
       'The task must require joining at least two tables, including a LEFT JOIN or an anti-join where appropriate.',
   },
   {
     id: 'aggregates',
-    label: 'GROUP BY, HAVING, агрегаты',
+    labels: { ru: 'GROUP BY, HAVING, агрегаты', en: 'GROUP BY, HAVING, aggregates' },
     kind: 'select',
     instruction:
       'The task must require grouping, aggregate functions and/or HAVING. Make sure NULL and empty groups are handled deliberately.',
   },
   {
     id: 'subqueries',
-    label: 'Подзапросы',
+    labels: { ru: 'Подзапросы', en: 'Subqueries' },
     kind: 'select',
     instruction:
       'The task must require a scalar subquery, IN/EXISTS, or a correlated subquery.',
   },
   {
     id: 'cte',
-    label: 'CTE (WITH)',
+    labels: { ru: 'CTE (WITH)', en: 'CTE (WITH)' },
     kind: 'select',
     instruction:
       'The task must require a common table expression. More than one CTE or a data-modifying CTE is fine for a SELECT task only when it does not modify data.',
   },
   {
     id: 'windows',
-    label: 'Оконные функции',
+    labels: { ru: 'Оконные функции', en: 'Window functions' },
     kind: 'select',
     instruction:
       'The task must require at least one window function (ranking, running total, LAG/LEAD, etc.). Ordering and ties must be unambiguous.',
   },
   {
     id: 'dml',
-    label: 'INSERT / UPDATE / DELETE',
+    labels: { ru: 'INSERT / UPDATE / DELETE', en: 'INSERT / UPDATE / DELETE' },
     kind: 'dml',
     instruction:
       'The task must ask for exactly one data-modifying statement: INSERT, UPDATE, or DELETE. Do not use RETURNING. Describe the required final state precisely.',

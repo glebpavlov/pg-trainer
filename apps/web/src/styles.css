@@ -125,6 +125,47 @@ code {
   font-size: 12px;
 }
 
+.topbar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.lang-switch {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(8, 17, 31, 0.72);
+}
+
+.lang-btn {
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition:
+    color 0.18s ease,
+    background 0.18s ease;
+}
+
+.lang-btn:hover {
+  color: var(--text);
+}
+
+.lang-btn.active {
+  background: linear-gradient(135deg, rgba(45, 212, 191, 0.22), rgba(56, 189, 248, 0.22));
+  color: #e0f2fe;
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25);
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;
@@ -684,6 +725,16 @@ code {
   color: var(--text-soft);
   font-size: 15.5px;
   line-height: 1.72;
+}
+
+.task-lang-note {
+  margin: 12px 0 0;
+  padding: 8px 11px;
+  border: 1px dashed rgba(251, 191, 36, 0.35);
+  border-radius: 8px;
+  background: rgba(251, 191, 36, 0.07);
+  color: #fde68a;
+  font-size: 12.5px;
 }
 
 .table-description p {

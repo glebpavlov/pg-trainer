@@ -1,4 +1,5 @@
 import { appPool } from '../db.js';
+import { DEFAULT_LANGUAGE, isLanguage, t, type Language } from '../i18n.js';
 import {
   LlmFatalError,
   LlmUnavailableError,
@@ -12,6 +13,7 @@ export interface TaskRow {
   status: 'queued' | 'generating' | 'ready' | 'failed';
   topic: string;
   difficulty: string;
+  language: string;
   title: string | null;
   prompt: string | null;
   statement_kind: 'select' | 'dml' | null;
@@ -32,19 +34,23 @@ export interface TaskRow {
 }
 
 const TASK_COLUMNS = `
-  id, status, topic, difficulty, title, prompt, statement_kind, ordered, result_columns,
-  schema_model, datasets, reference_sql, hints, explanation, success_feedback, error,
-  generation_attempts, llm_meta, created_at, updated_at, ready_at
+  id, status, topic, difficulty, language, title, prompt, statement_kind, ordered,
+  result_columns, schema_model, datasets, reference_sql, hints, explanation,
+  success_feedback, error, generation_attempts, llm_meta, created_at, updated_at, ready_at
 `;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function createTask(topicId: string, difficulty: Difficulty): Promise<TaskRow> {
+export async function createTask(
+  topicId: string,
+  difficulty: Difficulty,
+  language: Language = DEFAULT_LANGUAGE,
+): Promise<TaskRow> {
   const result = await appPool.query<TaskRow>(
-    `INSERT INTO tasks (topic, difficulty) VALUES ($1, $2) RETURNING ${TASK_COLUMNS}`,
-    [topicId, difficulty],
+    `INSERT INTO tasks (topic, difficulty, language) VALUES ($1, $2, $3) RETURNING ${TASK_COLUMNS}`,
+    [topicId, difficulty, language],
   );
   return result.rows[0]!;
 }
@@ -71,6 +77,7 @@ function shortError(error: unknown): string {
 }
 
 async function processTask(task: TaskRow): Promise<void> {
+  const language = isLanguage(task.language) ? task.language : DEFAULT_LANGUAGE;
   try {
     const recentResult = await appPool.query<{ title: string | null }>(
       `SELECT title FROM tasks
@@ -85,6 +92,7 @@ async function processTask(task: TaskRow): Promise<void> {
     const outcome = await generateValidatedTask({
       topic: getTopic(task.topic),
       difficulty: task.difficulty as Difficulty,
+      language,
       recentTitles,
       client: geminiClient,
     });
@@ -140,7 +148,7 @@ async function processTask(task: TaskRow): Promise<void> {
       message = error.message;
     } else {
       const details = shortError(error);
-      message = `Внутренняя ошибка генерации: ${details}`;
+      message = t(language, 'generation.internal', { details });
       console.error(`[worker] task ${task.id} crashed:`, details);
     }
     if (

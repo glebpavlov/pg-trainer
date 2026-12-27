@@ -1,3 +1,4 @@
+import { DEFAULT_LANGUAGE, type Language } from '../i18n.js';
 import type { Dataset, TaskDraft, TopicDefinition } from '../models.js';
 import {
   executeInSandbox,
@@ -23,10 +24,11 @@ function reject(message: string): never {
 export async function validateDraft(
   draft: TaskDraft,
   topic: TopicDefinition,
+  language: Language = DEFAULT_LANGUAGE,
 ): Promise<Dataset[]> {
   if (topic.kind && draft.statementKind !== topic.kind) {
     reject(
-      `statementKind must be "${topic.kind}" for topic "${topic.label}", got "${draft.statementKind}"`,
+      `statementKind must be "${topic.kind}" for topic "${topic.labels.en}", got "${draft.statementKind}"`,
     );
   }
   if (!draft.title.trim()) reject('title is empty');
@@ -74,13 +76,17 @@ export async function validateDraft(
   for (const dataset of draft.datasets) {
     const context = `dataset "${dataset.name}"`;
     try {
-      const expected = await withSandbox(draft.schema, dataset.rows, async (schemaName) => {
+      const expected = await withSandbox(
+        draft.schema,
+        dataset.rows,
+        async (schemaName) => {
         if (isSelect) {
           const result = await executeInSandbox(
             schemaName,
             draft.schema,
             draft.referenceSql,
             'select',
+            language,
           );
           if (result.kind !== 'select') throw new ModelError('unexpected result kind');
           if (result.columns.length !== draft.result.columns.length) {
@@ -108,12 +114,13 @@ export async function validateDraft(
           };
         }
 
-        const before = await snapshotState(schemaName, draft.schema);
+        const before = await snapshotState(schemaName, draft.schema, language);
         const result = await executeInSandbox(
           schemaName,
           draft.schema,
           draft.referenceSql,
           'dml',
+          language,
         );
         if (result.kind !== 'dml') throw new ModelError('unexpected result kind');
         if (dataset.visibility === 'visible' && !dmlStateChanged(before, result.tables)) {
@@ -123,7 +130,9 @@ export async function validateDraft(
           kind: 'dml' as const,
           tables: result.tables,
         };
-      });
+        },
+        language,
+      );
 
       validated.push({ ...dataset, expected });
     } catch (error) {

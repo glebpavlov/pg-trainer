@@ -4,10 +4,24 @@
       <div class="brand-mark">&gt;_</div>
       <div>
         <div class="brand-name">pg_trainer</div>
-        <div class="brand-sub">SQL-тренажёр для собеседования · PostgreSQL + Gemini</div>
+        <div class="brand-sub">{{ i18n.t('brand.subtitle') }}</div>
       </div>
     </div>
     <div class="topbar-right">
+      <div class="lang-switch" role="group" [attr.aria-label]="i18n.t('language.aria')">
+        @for (lang of languages; track lang.id) {
+          <button
+            type="button"
+            class="lang-btn"
+            [class.active]="i18n.language() === lang.id"
+            [attr.aria-pressed]="i18n.language() === lang.id"
+            [title]="lang.title"
+            (click)="setLanguage(lang.id)"
+          >
+            {{ lang.label }}
+          </button>
+        }
+      </div>
       <span class="status-pill" [class]="'status-pill tone-' + llmBadge().tone">
         <span class="status-dot"></span>
         {{ llmBadge().text }}
@@ -18,17 +32,17 @@
   <main class="layout">
     <aside class="sidebar">
       <section class="card generator-card">
-        <div class="card-kicker">Новое задание</div>
-        <h2>Что тренируем?</h2>
+        <div class="card-kicker">{{ i18n.t('generator.kicker') }}</div>
+        <h2>{{ i18n.t('generator.heading') }}</h2>
 
-        <label class="field-label" for="topic-select">Тема</label>
+        <label class="field-label" for="topic-select">{{ i18n.t('generator.topicLabel') }}</label>
         <div class="select-wrap">
           <select
             id="topic-select"
             [value]="selectedTopic()"
             (change)="selectedTopic.set($any($event.target).value)"
           >
-            @for (topic of topicOptions; track topic.id) {
+            @for (topic of topicOptions(); track topic.id) {
               <option [value]="topic.id" [selected]="selectedTopic() === topic.id">
                 {{ topic.label }}
               </option>
@@ -36,9 +50,9 @@
           </select>
         </div>
 
-        <span class="field-label">Сложность</span>
-        <div class="segmented" role="group" aria-label="Сложность задания">
-          @for (difficulty of difficultyOptions; track difficulty.id) {
+        <span class="field-label">{{ i18n.t('generator.difficultyLabel') }}</span>
+        <div class="segmented" role="group" [attr.aria-label]="i18n.t('generator.difficultyAria')">
+          @for (difficulty of difficultyOptions(); track difficulty.id) {
             <button
               type="button"
               class="segment"
@@ -58,27 +72,30 @@
         >
           @if (creating()) {
             <span class="spinner dark"></span>
-            Создаём задание…
+            {{ i18n.t('generator.creating') }}
           } @else {
-            <span>{{ currentTask()?.status === 'failed' ? 'Сгенерировать ещё раз' : 'Сгенерировать задание' }}</span>
+            <span>
+              {{
+                currentTask()?.status === 'failed'
+                  ? i18n.t('generator.retry')
+                  : i18n.t('generator.generate')
+              }}
+            </span>
             <span class="btn-arrow">→</span>
           }
         </button>
 
-        <p class="generator-note">
-          Gemini придумает новую схему, данные и эталон. PostgreSQL проверит задание до показа.
-          Обычно это занимает 10–30 секунд.
-        </p>
+        <p class="generator-note">{{ i18n.t('generator.note') }}</p>
       </section>
 
       <section class="card history-card">
         <div class="section-heading compact">
-          <span class="card-kicker">История заданий</span>
+          <span class="card-kicker">{{ i18n.t('history.kicker') }}</span>
           <span class="count-badge">{{ tasks().length }}</span>
         </div>
 
         @if (tasks().length === 0) {
-          <p class="empty-note">Здесь появятся сгенерированные задания. Список вопросов не используется — каждое задание новое.</p>
+          <p class="empty-note">{{ i18n.t('history.empty') }}</p>
         } @else {
           <div class="history-list">
             @for (item of tasks(); track item.id) {
@@ -96,7 +113,12 @@
                 ></span>
                 <span class="history-main">
                   <span class="history-title">
-                    {{ item.title || (item.status === 'failed' ? 'Не удалось сгенерировать' : 'Генерация задания…') }}
+                    {{
+                      item.title ||
+                        (item.status === 'failed'
+                          ? i18n.t('history.failed')
+                          : i18n.t('history.generating'))
+                    }}
                   </span>
                   <span class="history-meta">
                     {{ topicLabel(item.topic) }} · {{ difficultyLabel(item.difficulty) }} ·
@@ -133,20 +155,27 @@
             <h1>{{ task.title }}</h1>
             <div class="markdown task-prompt" [innerHTML]="task.prompt | markdown"></div>
 
+            @if (task.language !== i18n.language()) {
+              <p class="task-lang-note">
+                {{
+                  i18n.t('task.otherLanguage', {
+                    language: languageName(task.language),
+                  })
+                }}
+              </p>
+            }
+
             <div class="contract-row">
               @if (task.statementKind === 'select') {
-                <span class="contract-label">Колонки результата:</span>
+                <span class="contract-label">{{ i18n.t('task.resultColumns') }}</span>
                 @for (column of task.columns; track column) {
                   <code class="col-code">{{ column }}</code>
                 }
                 <span class="fine-print">
-                  {{ task.ordered ? 'порядок строк важен' : 'порядок строк не важен' }}
+                  {{ task.ordered ? i18n.t('task.ordered') : i18n.t('task.unordered') }}
                 </span>
               } @else {
-                <span class="fine-print">
-                  Нужно изменить данные ровно одним оператором INSERT / UPDATE / DELETE. Итоговое
-                  состояние таблиц будет сравнено с эталонным.
-                </span>
+                <span class="fine-print">{{ i18n.t('task.dmlContract') }}</span>
               }
             </div>
           </article>
@@ -156,13 +185,13 @@
               <section class="card schema-card">
                 <div class="section-heading">
                   <div>
-                    <div class="card-kicker">Схема и пример данных</div>
-                    <h2>Таблицы</h2>
+                    <div class="card-kicker">{{ i18n.t('schema.kicker') }}</div>
+                    <h2>{{ i18n.t('schema.heading') }}</h2>
                   </div>
                   <span class="count-badge">{{ task.schema.tables.length }}</span>
                 </div>
 
-                <div class="table-tabs" role="tablist" aria-label="Таблицы задания">
+                <div class="table-tabs" role="tablist" [attr.aria-label]="i18n.t('schema.tabsAria')">
                   @for (table of task.schema.tables; track table.name) {
                     <button
                       type="button"
@@ -206,11 +235,8 @@
                   </div>
 
                   <div class="data-subheading">
-                    <span>Пример строк</span>
-                    <span class="fine-print">
-                      {{ table.rows.length }}
-                      {{ table.rows.length === 1 ? 'строка' : 'строк' }}
-                    </span>
+                    <span>{{ i18n.t('schema.sampleRows') }}</span>
+                    <span class="fine-print">{{ i18n.rows(table.rows.length) }}</span>
                   </div>
                   <app-data-grid [columns]="table.columnNames" [rows]="table.rows" />
                 }
@@ -219,17 +245,14 @@
               <section class="card hints-card">
                 <div class="section-heading">
                   <div>
-                    <div class="card-kicker">Подсказки</div>
-                    <h2>Если зашли в тупик</h2>
+                    <div class="card-kicker">{{ i18n.t('hints.kicker') }}</div>
+                    <h2>{{ i18n.t('hints.heading') }}</h2>
                   </div>
                   <span class="count-badge">{{ hintsShown() }} / {{ task.hints.length }}</span>
                 </div>
 
                 @if (hintsShown() === 0) {
-                  <p class="hints-intro">
-                    Подсказки раскрываются постепенно: от идеи к нужному приёму. Полный ответ среди
-                    них не показывается.
-                  </p>
+                  <p class="hints-intro">{{ i18n.t('hints.intro') }}</p>
                 }
 
                 <div class="hints-list">
@@ -245,25 +268,22 @@
 
                 @if (hintsShown() < task.hints.length) {
                   <button type="button" class="btn btn-ghost btn-hint" (click)="showNextHint()">
-                    Показать подсказку {{ hintsShown() + 1 }}
+                    {{ i18n.t('hints.show', { number: hintsShown() + 1 }) }}
                   </button>
                 }
 
                 <div class="give-up-box">
                   <div class="give-up-copy">
-                    <div class="give-up-title">Совсем застряли?</div>
-                    <p>
-                      Попросите подробный разбор простыми словами: что требуется в задаче, как к ней
-                      подступиться, какая теория нужна и как работает эталонный запрос.
-                    </p>
+                    <div class="give-up-title">{{ i18n.t('hints.giveUpTitle') }}</div>
+                    <p>{{ i18n.t('hints.giveUpText') }}</p>
                   </div>
                   @if (!explanationShown()) {
                     <button type="button" class="btn btn-give-up" (click)="giveUp()">
-                      Сдаюсь, объясни
+                      {{ i18n.t('hints.giveUp') }}
                     </button>
                   } @else {
                     <button type="button" class="btn btn-ghost" (click)="hideExplanation()">
-                      Скрыть разбор
+                      {{ i18n.t('hints.hideExplanation') }}
                     </button>
                   }
                 </div>
@@ -274,8 +294,8 @@
               <section class="card editor-card">
                 <div class="editor-head">
                   <div>
-                    <div class="card-kicker">Ваш SQL</div>
-                    <h2>Запрос к базе</h2>
+                    <div class="card-kicker">{{ i18n.t('editor.kicker') }}</div>
+                    <h2>{{ i18n.t('editor.heading') }}</h2>
                   </div>
                   <span class="shortcut-hint">Ctrl/⌘ + Enter</span>
                 </div>
@@ -293,24 +313,24 @@
                   >
                     @if (submitting()) {
                       <span class="spinner dark"></span>
-                      Выполняем…
+                      {{ i18n.t('editor.running') }}
                     } @else {
-                      Проверить запрос
+                      {{ i18n.t('editor.check') }}
                     }
                   </button>
                   <button
                     type="button"
                     class="btn btn-debug"
                     [disabled]="submitting() || debugging()"
-                    title="Выполнить запрос только на видимом примере данных: без проверки и без сохранения попытки"
+                    [title]="i18n.t('editor.debugTitle')"
                     (click)="debug()"
                   >
                     @if (debugging()) {
                       <span class="spinner"></span>
-                      Выполняем…
+                      {{ i18n.t('editor.running') }}
                     } @else {
                       <span class="btn-play">▶</span>
-                      Выполнить на примере
+                      {{ i18n.t('editor.debug') }}
                     }
                   </button>
                   <button
@@ -319,9 +339,9 @@
                     [disabled]="submitting() || debugging()"
                     (click)="clearEditor()"
                   >
-                    Очистить
+                    {{ i18n.t('editor.clear') }}
                   </button>
-                  <span class="editor-note">Один SQL-оператор · изменения откатываются</span>
+                  <span class="editor-note">{{ i18n.t('editor.note') }}</span>
                 </div>
               </section>
 
@@ -341,16 +361,16 @@
                 @if (debugging()) {
                   <div class="result-placeholder">
                     <div class="loader-ring"><span></span></div>
-                    <h2>Выполняем на примерных данных…</h2>
-                    <p>Запрос идёт в отдельной временной схеме; изменения будут откачены.</p>
+                    <h2>{{ i18n.t('debug.loadingHeading') }}</h2>
+                    <p>{{ i18n.t('debug.loadingText') }}</p>
                   </div>
                 } @else if (debugError()) {
                   <div class="result-head">
                     <div class="result-icon debug-icon">▶</div>
                     <div>
-                      <div class="card-kicker">Отладка на примерных данных</div>
-                      <h2>Запрос не выполнился</h2>
-                      <p>PostgreSQL вернул ошибку. Исправьте запрос и запустите отладку снова.</p>
+                      <div class="card-kicker">{{ i18n.t('debug.errorKicker') }}</div>
+                      <h2>{{ i18n.t('debug.errorHeading') }}</h2>
+                      <p>{{ i18n.t('debug.errorText') }}</p>
                     </div>
                   </div>
                   <div class="alert alert-error" role="alert">
@@ -361,12 +381,14 @@
                   <div class="result-head">
                     <div class="result-icon debug-icon">▶</div>
                     <div>
-                      <div class="card-kicker">Отладка · только пример данных</div>
-                      <h2>Что выполняет запрос</h2>
+                      <div class="card-kicker">{{ i18n.t('debug.kicker') }}</div>
+                      <h2>{{ i18n.t('debug.heading') }}</h2>
                       <p>
-                        Выполнено на видимом наборе данных за
-                        {{ formatDuration(debug.durationMs) }}. Скрытые наборы не проверялись,
-                        попытка не сохранена, изменения откачены.
+                        {{
+                          i18n.t('debug.summary', {
+                            duration: formatDuration(debug.durationMs),
+                          })
+                        }}
                       </p>
                     </div>
                   </div>
@@ -374,15 +396,24 @@
                   @if (debug.rows; as rows) {
                     <div class="debug-section">
                       <div class="debug-section-head">
-                        <span class="debug-section-title">Результат запроса</span>
+                        <span class="debug-section-title">{{ i18n.t('debug.resultTitle') }}</span>
                         <span class="fine-print">
-                          колонок: {{ rows.columns.length }} · строк: {{ rows.rows.length }}
+                          {{
+                            i18n.t('debug.stats', {
+                              columns: rows.columns.length,
+                              rows: rows.rows.length,
+                            })
+                          }}
                         </span>
                       </div>
                       <app-data-grid [columns]="rows.columns" [rows]="rows.rows" />
                       @if (rows.truncated) {
                         <p class="debug-note">
-                          Показаны первые {{ rows.rows.length }} строк: запрос вернул больше.
+                          {{
+                            i18n.t('debug.truncated', {
+                              rows: i18n.rows(rows.rows.length),
+                            })
+                          }}
                         </p>
                       }
                     </div>
@@ -393,10 +424,10 @@
                       <div class="debug-section">
                         <div class="debug-section-head">
                           <span class="debug-section-title">
-                            Состояние таблиц после запроса
+                            {{ i18n.t('debug.tablesTitle') }}
                           </span>
                           @if (!hasChangedTables(tables)) {
-                            <span class="fine-print">данные не изменились</span>
+                            <span class="fine-print">{{ i18n.t('debug.noChanges') }}</span>
                           }
                         </div>
                         @for (table of tables; track table.name) {
@@ -404,9 +435,9 @@
                             <div class="debug-table-head">
                               <code>{{ table.name }}</code>
                               @if (table.changed) {
-                                <span class="changed-badge">изменена</span>
+                                <span class="changed-badge">{{ i18n.t('debug.changed') }}</span>
                               }
-                              <span class="fine-print">строк: {{ table.rows.length }}</span>
+                              <span class="fine-print">{{ i18n.rows(table.rows.length) }}</span>
                             </div>
                             <app-data-grid [columns]="table.columns" [rows]="table.rows" />
                           </div>
@@ -416,9 +447,7 @@
                   }
 
                   @if (!debug.rows && !debug.tables) {
-                    <p class="debug-note">
-                      Запрос выполнен, но не вернул строк и не изменил данные.
-                    </p>
+                    <p class="debug-note">{{ i18n.t('debug.empty') }}</p>
                   }
                 } @else if (result(); as res) {
                   <div class="result-head">
@@ -426,15 +455,19 @@
                       {{ res.passed ? '✓' : '✕' }}
                     </div>
                     <div>
-                      <div class="card-kicker">Результат проверки</div>
-                      <h2>{{ res.passed ? 'Верно!' : 'Пока есть расхождения' }}</h2>
+                      <div class="card-kicker">{{ i18n.t('result.checkKicker') }}</div>
+                      <h2>{{ res.passed ? i18n.t('result.correct') : i18n.t('result.mismatch') }}</h2>
                       <p>
                         @if (res.passed) {
-                          Запрос прошёл все проверки, включая скрытые наборы данных.
+                          {{ i18n.t('result.passedText') }}
                         } @else {
-                          Пройдено проверок:
-                          {{ res.checks.length === 0 ? 0 : countPassed(res.checks) }} из
-                          {{ task.hiddenDatasets.length + 1 }}. Время: {{ formatDuration(res.durationMs) }}.
+                          {{
+                            i18n.t('result.failedSummary', {
+                              passed: res.checks.length === 0 ? 0 : countPassed(res.checks),
+                              total: task.hiddenDatasets.length + 1,
+                              duration: formatDuration(res.durationMs),
+                            })
+                          }}
                         }
                       </p>
                     </div>
@@ -444,7 +477,7 @@
                     <div class="ai-feedback">
                       <div class="ai-feedback-label">
                         <span class="ai-spark">✦</span>
-                        Короткий разбор от Gemini
+                        {{ i18n.t('result.aiFeedback') }}
                       </div>
                       <div class="markdown" [innerHTML]="task.successFeedback | markdown"></div>
                     </div>
@@ -458,7 +491,7 @@
                           <div class="check-name">
                             {{ check.name }}
                             @if (check.visibility === 'hidden') {
-                              <span class="hidden-badge">скрытый набор</span>
+                              <span class="hidden-badge">{{ i18n.t('result.hiddenBadge') }}</span>
                             }
                           </div>
                           <div class="check-message">{{ check.message }}</div>
@@ -471,14 +504,14 @@
                     @for (check of res.checks; track $index) {
                       @if (selectDetails(check.details); as details) {
                         <div class="diff-block">
-                          <div class="diff-title">Пример данных: ожидание и ваш результат</div>
+                          <div class="diff-title">{{ i18n.t('result.diffSelectTitle') }}</div>
 
                           @if (
                             details.expectedColumns.join(', ') !== details.actualColumns.join(', ')
                           ) {
                             <div class="column-compare">
                               <div>
-                                <span class="fine-print">Ожидаемые колонки</span>
+                                <span class="fine-print">{{ i18n.t('result.expectedColumns') }}</span>
                                 <div class="code-list">
                                   @for (column of details.expectedColumns; track $index) {
                                     <code>{{ column }}</code>
@@ -486,7 +519,7 @@
                                 </div>
                               </div>
                               <div>
-                                <span class="fine-print">Колонки запроса</span>
+                                <span class="fine-print">{{ i18n.t('result.actualColumns') }}</span>
                                 <div class="code-list">
                                   @for (column of details.actualColumns; track $index) {
                                     <code>{{ column }}</code>
@@ -499,14 +532,14 @@
                           @if (details.expectedRows && details.actualRows) {
                             <div class="grid-compare">
                               <div>
-                                <span class="grid-label">Ожидается</span>
+                                <span class="grid-label">{{ i18n.t('result.expected') }}</span>
                                 <app-data-grid
                                   [columns]="details.expectedColumns"
                                   [rows]="details.expectedRows"
                                 />
                               </div>
                               <div>
-                                <span class="grid-label">Ваш результат</span>
+                                <span class="grid-label">{{ i18n.t('result.actual') }}</span>
                                 <app-data-grid
                                   [columns]="details.actualColumns"
                                   [rows]="details.actualRows"
@@ -519,20 +552,22 @@
 
                       @if (dmlDetails(check.details); as details) {
                         <div class="diff-block">
-                          <div class="diff-title">Пример данных: ожидаемое и фактическое состояние</div>
+                          <div class="diff-title">{{ i18n.t('result.diffDmlTitle') }}</div>
                           @for (difference of details.differences; track difference.table) {
                             <div class="table-diff">
-                              <div class="table-diff-name">таблица {{ difference.table }}</div>
+                              <div class="table-diff-name">
+                                {{ i18n.t('result.tableName', { name: difference.table }) }}
+                              </div>
                               <div class="grid-compare">
                                 <div>
-                                  <span class="grid-label">Ожидается</span>
+                                  <span class="grid-label">{{ i18n.t('result.expected') }}</span>
                                   <app-data-grid
                                     [columns]="difference.columns"
                                     [rows]="difference.expectedRows"
                                   />
                                 </div>
                                 <div>
-                                  <span class="grid-label">После вашего запроса</span>
+                                  <span class="grid-label">{{ i18n.t('result.afterQuery') }}</span>
                                   <app-data-grid
                                     [columns]="difference.columns"
                                     [rows]="difference.actualRows"
@@ -545,27 +580,19 @@
                       }
                     }
 
-                    <p class="result-footnote">
-                      Скрытые наборы данных не раскрываются: так решение нельзя подогнать под
-                      видимый пример. Проверка идёт по результату запроса, поэтому подойдёт любой
-                      корректный SQL.
-                    </p>
+                    <p class="result-footnote">{{ i18n.t('result.footnote') }}</p>
                   }
                 } @else if (!submitting() && !attemptError()) {
                   <div class="result-placeholder">
                     <div class="placeholder-icon">▶</div>
-                    <h2>Здесь появится результат</h2>
-                    <p>
-                      «Проверить запрос» сравнит его с эталоном на видимом и скрытых наборах.
-                      «Выполнить на примере» покажет, что запрос делает на видимом наборе данных,
-                      без проверки и сохранения попытки.
-                    </p>
+                    <h2>{{ i18n.t('result.placeholderHeading') }}</h2>
+                    <p>{{ i18n.t('result.placeholderText') }}</p>
                   </div>
                 }
 
                 @if (visibleAttempts().length > 0) {
                   <div class="attempt-history">
-                    <span class="fine-print">Последние попытки:</span>
+                    <span class="fine-print">{{ i18n.t('attempts.recent') }}</span>
                     <div class="attempt-dots">
                       @for (attempt of visibleAttempts(); track attempt.id) {
                         <span
@@ -573,7 +600,9 @@
                           [class.ok]="attempt.passed"
                           [class.fail]="!attempt.passed"
                           [title]="
-                            (attempt.passed ? 'Верно' : 'Ошибка') +
+                            (attempt.passed
+                              ? i18n.t('attempts.passed')
+                              : i18n.t('attempts.failed')) +
                             ' · ' +
                             (attempt.createdAt | date: 'dd.MM, HH:mm')
                           "
@@ -582,7 +611,9 @@
                         </span>
                       }
                     </div>
-                    <span class="fine-print">всего: {{ task.attempts.length }}</span>
+                    <span class="fine-print">
+                      {{ i18n.t('attempts.total', { count: task.attempts.length }) }}
+                    </span>
                   </div>
                 }
               </section>
@@ -593,30 +624,27 @@
             <section class="card explanation-card">
               <div class="section-heading explanation-head">
                 <div>
-                  <div class="card-kicker">Разбор задачи</div>
-                  <h2>Объясняем простыми словами</h2>
+                  <div class="card-kicker">{{ i18n.t('explanation.kicker') }}</div>
+                  <h2>{{ i18n.t('explanation.heading') }}</h2>
                 </div>
                 <button type="button" class="btn btn-ghost btn-small" (click)="hideExplanation()">
-                  Скрыть
+                  {{ i18n.t('explanation.hide') }}
                 </button>
               </div>
 
               @if (task.explanation) {
                 <div class="markdown explanation-content" [innerHTML]="task.explanation | markdown"></div>
               } @else {
-                <p class="empty-note">
-                  Это задание было сгенерировано до появления разборов, поэтому текста объяснения
-                  для него нет. Сгенерируйте новое задание — в нём разбор будет доступен сразу.
-                </p>
+                <p class="empty-note">{{ i18n.t('explanation.missing') }}</p>
               }
             </section>
           }
         } @else if (current.status === 'failed') {
           <section class="card state-card state-failed">
             <div class="state-icon">!</div>
-            <div class="card-kicker">Генерация не удалась</div>
-            <h1>Не получилось собрать задание</h1>
-            <p class="state-text">{{ current.error || 'Неизвестная ошибка генерации.' }}</p>
+            <div class="card-kicker">{{ i18n.t('failed.kicker') }}</div>
+            <h1>{{ i18n.t('failed.heading') }}</h1>
+            <p class="state-text">{{ current.error || i18n.t('failed.unknownError') }}</p>
             <div class="state-actions">
               <button
                 type="button"
@@ -624,60 +652,50 @@
                 [disabled]="!canGenerate()"
                 (click)="retryCurrent()"
               >
-                Попробовать снова
+                {{ i18n.t('failed.retry') }}
               </button>
-              <span class="fine-print">
-                Каждый запуск создаёт новое задание. Если причина — лимит Gemini, подождите
-                окончания паузы: статус показан в шапке.
-              </span>
+              <span class="fine-print">{{ i18n.t('failed.note') }}</span>
             </div>
           </section>
         } @else {
           <section class="card state-card state-pending">
             <div class="loader-ring"><span></span></div>
-            <div class="card-kicker">Генерация задания</div>
-            <h1>Придумываем задачу и проверяем её в PostgreSQL</h1>
-            <p class="state-text">
-              Gemini создаёт новую схему, наборы данных, условие и эталонный запрос. Затем backend
-              выполняет эталон на всех наборах. Если проверка не проходит, модель исправляет
-              задание. Это может занять до минуты.
-            </p>
+            <div class="card-kicker">{{ i18n.t('pending.kicker') }}</div>
+            <h1>{{ i18n.t('pending.heading') }}</h1>
+            <p class="state-text">{{ i18n.t('pending.text') }}</p>
             <div class="pending-steps">
-              <span>Схема и данные</span>
-              <span>Условие и эталон</span>
-              <span>Проверка в PostgreSQL</span>
+              <span>{{ i18n.t('pending.step1') }}</span>
+              <span>{{ i18n.t('pending.step2') }}</span>
+              <span>{{ i18n.t('pending.step3') }}</span>
             </div>
           </section>
         }
       } @else {
         <section class="card welcome-card">
           <div class="welcome-mark">&gt;_</div>
-          <div class="card-kicker">Тренировка SQL без банка вопросов</div>
-          <h1>Новое задание каждую попытку</h1>
-          <p>
-            Выберите тему и сложность слева. Gemini сгенерирует оригинальную схему базы, данные и
-            задачу, а PostgreSQL проверит эталон и ваше решение на скрытых наборах данных.
-          </p>
+          <div class="card-kicker">{{ i18n.t('welcome.kicker') }}</div>
+          <h1>{{ i18n.t('welcome.heading') }}</h1>
+          <p>{{ i18n.t('welcome.text') }}</p>
           <div class="welcome-points">
             <div class="welcome-point">
               <span class="point-number">01</span>
               <div>
-                <strong>Задание генерируется с нуля</strong>
-                <p>Никакого фиксированного списка вопросов и типовых решений.</p>
+                <strong>{{ i18n.t('welcome.point1Title') }}</strong>
+                <p>{{ i18n.t('welcome.point1Text') }}</p>
               </div>
             </div>
             <div class="welcome-point">
               <span class="point-number">02</span>
               <div>
-                <strong>Проверяет PostgreSQL, а не языковая модель</strong>
-                <p>Сравнивается результат запроса, поэтому подходит любой корректный SQL.</p>
+                <strong>{{ i18n.t('welcome.point2Title') }}</strong>
+                <p>{{ i18n.t('welcome.point2Text') }}</p>
               </div>
             </div>
             <div class="welcome-point">
               <span class="point-number">03</span>
               <div>
-                <strong>Скрытые наборы ловят подгонку под пример</strong>
-                <p>NULL, дубликаты, пустые группы и граничные значения проверяются отдельно.</p>
+                <strong>{{ i18n.t('welcome.point3Title') }}</strong>
+                <p>{{ i18n.t('welcome.point3Text') }}</p>
               </div>
             </div>
           </div>

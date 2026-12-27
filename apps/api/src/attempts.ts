@@ -1,4 +1,5 @@
 import { appPool } from './db.js';
+import { DEFAULT_LANGUAGE, t, type Language } from './i18n.js';
 import {
   compareExecution,
   executeInSandbox,
@@ -63,7 +64,11 @@ export interface AttemptResponse {
   checks: AttemptCheck[];
 }
 
-export async function runAttempt(task: TaskRow, sql: string): Promise<AttemptResponse> {
+export async function runAttempt(
+  task: TaskRow,
+  sql: string,
+  language: Language = DEFAULT_LANGUAGE,
+): Promise<AttemptResponse> {
   if (task.status !== 'ready' || !task.datasets || !task.schema_model || !task.statement_kind) {
     throw new Error('TASK_NOT_READY');
   }
@@ -77,21 +82,36 @@ export async function runAttempt(task: TaskRow, sql: string): Promise<AttemptRes
 
   for (const dataset of datasets) {
     const checkName =
-      dataset.visibility === 'visible' ? 'Пример данных' : dataset.description || 'Скрытый набор';
+      dataset.visibility === 'visible'
+        ? t(language, 'check.sampleData')
+        : dataset.description || t(language, 'check.hiddenDataset');
     try {
-      const actual = await withSandbox(task.schema_model, dataset.rows, (schemaName) =>
-        executeInSandbox(schemaName, task.schema_model!, sql, task.statement_kind!),
+      const actual = await withSandbox(
+        task.schema_model,
+        dataset.rows,
+        (schemaName) =>
+          executeInSandbox(
+            schemaName,
+            task.schema_model!,
+            sql,
+            task.statement_kind!,
+            language,
+          ),
+        language,
       );
       const comparison = compareExecution(
         dataset.expected as ExpectedSelect | ExpectedDml,
         actual,
         task.ordered ?? false,
+        language,
       );
       checks.push({
         name: checkName,
         visibility: dataset.visibility,
         passed: comparison.passed,
-        message: comparison.passed ? 'Проверка пройдена' : (comparison.reason ?? 'Результат не совпал'),
+        message: comparison.passed
+          ? t(language, 'check.passed')
+          : (comparison.reason ?? t(language, 'check.failed')),
         details:
           dataset.visibility === 'visible' && !comparison.passed
             ? publicDetails(comparison.details)

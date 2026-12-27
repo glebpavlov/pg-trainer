@@ -68,12 +68,15 @@ export const draftSchema = z.object({
   successFeedback: z.string().min(10),
 });
 
-export function parseDraft(raw: string): TaskDraft {
+import type { Language } from '../i18n.js';
+import { t } from '../i18n.js';
+
+export function parseDraft(raw: string, language: Language = 'ru'): TaskDraft {
   let json: unknown;
   try {
     json = JSON.parse(raw);
   } catch {
-    throw new Error('Ответ модели не является корректным JSON');
+    throw new Error(t(language, 'generation.responseNotJson'));
   }
   const parsed = draftSchema.parse(json);
   return parsed as unknown as TaskDraft;

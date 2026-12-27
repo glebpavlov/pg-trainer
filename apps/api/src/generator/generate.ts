@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { ZodError } from 'zod';
+import { t, type Language } from '../i18n.js';
 import type { Difficulty, Dataset, TaskDraft, TopicDefinition } from '../models.js';
 import {
   LlmFatalError,
@@ -52,14 +53,16 @@ function clipFeedback(text: string): string {
 export async function generateValidatedTask(input: {
   topic: TopicDefinition;
   difficulty: Difficulty;
+  language: Language;
   recentTitles: string[];
   client: GeminiClient;
 }): Promise<GenerationOutcome> {
+  const { language } = input;
   const startedAt = Date.now();
-  const systemPrompt = buildSystemPrompt(input.topic, input.difficulty);
+  const systemPrompt = buildSystemPrompt(input.topic, input.difficulty, language);
   const nonce = randomBytes(5).toString('hex');
   let feedback = '';
-  let lastError = 'неизвестная ошибка';
+  let lastError = t(language, 'generation.unknown');
   let llmCalls = 0;
   let lastResult: GeminiResult | null = null;
 
@@ -67,6 +70,7 @@ export async function generateValidatedTask(input: {
     const userPrompt = buildUserPrompt({
       topic: input.topic,
       difficulty: input.difficulty,
+      language,
       nonce,
       recentTitles: input.recentTitles,
       feedback,
@@ -78,6 +82,7 @@ export async function generateValidatedTask(input: {
         systemPrompt,
         userPrompt,
         responseSchema: geminiResponseSchema,
+        language,
       });
     } catch (error) {
       if (error instanceof LlmUnavailableError || error instanceof LlmFatalError) throw error;
@@ -96,9 +101,9 @@ export async function generateValidatedTask(input: {
 
     let draft: TaskDraft;
     try {
-      draft = parseDraft(generated.text);
+      draft = parseDraft(generated.text, language);
     } catch (error) {
-      lastError = `модель вернула JSON, не соответствующий схеме: ${errorText(error)}`;
+      lastError = t(language, 'generation.invalidJson', { details: errorText(error) });
       feedback = clipFeedback(
         `Your previous JSON did not match the required structure (${errorText(
           error,
@@ -108,7 +113,7 @@ export async function generateValidatedTask(input: {
     }
 
     try {
-      const datasets = await validateDraft(draft, input.topic);
+      const datasets = await validateDraft(draft, input.topic, language);
       return {
         draft,
         datasets,
@@ -138,6 +143,9 @@ export async function generateValidatedTask(input: {
   }
 
   throw new GenerationFailedError(
-    `Не удалось получить корректное задание за ${MAX_GENERATION_ATTEMPTS} попытки. Последняя причина: ${lastError}`,
+    t(language, 'generation.failed', {
+      attempts: MAX_GENERATION_ATTEMPTS,
+      reason: lastError,
+    }),
   );
 }

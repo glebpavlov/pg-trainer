@@ -1,4 +1,5 @@
 import { displayRows } from './canonical.js';
+import { DEFAULT_LANGUAGE, type Language } from './i18n.js';
 import type { TaskRow } from './generator/worker.js';
 import { debugInSandbox, withSandbox } from './sandbox.js';
 
@@ -17,7 +18,11 @@ export interface DebugResponse {
   }[] | null;
 }
 
-export async function runDebug(task: TaskRow, sql: string): Promise<DebugResponse> {
+export async function runDebug(
+  task: TaskRow,
+  sql: string,
+  language: Language = DEFAULT_LANGUAGE,
+): Promise<DebugResponse> {
   if (task.status !== 'ready' || !task.datasets || !task.schema_model || !task.statement_kind) {
     throw new Error('TASK_NOT_READY');
   }
@@ -27,8 +32,11 @@ export async function runDebug(task: TaskRow, sql: string): Promise<DebugRespons
   const schema = task.schema_model;
   const kind = task.statement_kind;
   const startedAt = Date.now();
-  const result = await withSandbox(schema, visible.rows, (schemaName) =>
-    debugInSandbox(schemaName, schema, sql, kind),
+  const result = await withSandbox(
+    schema,
+    visible.rows,
+    (schemaName) => debugInSandbox(schemaName, schema, sql, kind, language),
+    language,
   );
 
   return {

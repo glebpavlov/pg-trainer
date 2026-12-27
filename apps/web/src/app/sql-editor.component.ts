@@ -7,6 +7,7 @@ import {
   OnDestroy,
   Output,
   ViewChild,
+  inject,
 } from '@angular/core';
 import { basicSetup } from 'codemirror';
 import { PostgreSQL, sql } from '@codemirror/lang-sql';
@@ -14,6 +15,7 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { keymap } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import { EditorView } from '@codemirror/view';
+import { I18nService } from './i18n.service';
 
 const highlightStyle = HighlightStyle.define([
   { tag: t.keyword, color: '#7dd3fc', fontWeight: '600' },
@@ -72,9 +74,11 @@ const editorTheme = EditorView.theme(
 @Component({
   selector: 'app-sql-editor',
   standalone: true,
-  template: `<div #host class="editor-host" aria-label="Редактор SQL"></div>`,
+  template: `<div #host class="editor-host" [attr.aria-label]="i18n.t('editor.ariaLabel')"></div>`,
 })
 export class SqlEditorComponent implements AfterViewInit, OnDestroy {
+  readonly i18n = inject(I18nService);
+
   @ViewChild('host', { static: true }) private host!: ElementRef<HTMLDivElement>;
   @Output() readonly execute = new EventEmitter<void>();
 

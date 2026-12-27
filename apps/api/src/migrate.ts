@@ -68,9 +68,16 @@ ALTER TABLE tasks ADD COLUMN explanation text;
 ALTER TABLE tasks ADD COLUMN success_feedback text;
 `;
 
+const MIGRATION_3 = `
+ALTER TABLE tasks
+  ADD COLUMN language text NOT NULL DEFAULT 'ru'
+  CHECK (language IN ('ru', 'en'));
+`;
+
 const MIGRATIONS: { version: number; sql: string }[] = [
   { version: 1, sql: MIGRATION_1 },
   { version: 2, sql: MIGRATION_2 },
+  { version: 3, sql: MIGRATION_3 },
 ];
 
 export async function runMigrations(): Promise<void> {
